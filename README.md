@@ -143,14 +143,16 @@ The main thermostat control with the following modes:
 
 ### Switches
 
-HomeKit displays switches with generic names ("Switch", "Switch 2", etc.). Here is the mapping:
+The plugin adds these controls to the accessory:
 
-| HomeKit Name   | Function    | Description                              |
-|----------------|-------------|------------------------------------------|
-| Switch 1       | Oscillation | Enables/disables the swing rotation      |
-| Switch 2       | Beep        | Enables/disables the button sounds       |
-| Switch 3       | Auto Plus   | Enables/disables the Auto+ AI mode       |
-| Backlight      | Backlight   | Controls the display backlight (CX5120 only) |
+| Function    | Type   | Description                                  | Created when                                  |
+|-------------|--------|----------------------------------------------|-----------------------------------------------|
+| Oscillation | Switch | Enables/disables the swing rotation          | Always                                        |
+| Beep        | Switch | Enables/disables the button sounds           | `enableBeep` is not `false`                   |
+| Auto Plus   | Switch | Enables/disables the Auto+ AI mode           | Always                                        |
+| Backlight   | Light  | Controls the display backlight (CX5120 only) | `enableBacklight` is not `false` (CX5120 only) |
+
+Depending on the app, HomeKit may show the switches with generic names ("Switch", "Switch 2", etc.) in the order Oscillation, Beep, Auto Plus. Switches that are turned off in the configuration are not created, so **the numbering shifts**. For example, with `enableBeep` set to `false`, "Switch 2" is Auto Plus, not Beep. There is currently no option to turn off Oscillation or Auto Plus.
 
 > **Tip:** You can rename these switches in the Home app by long-pressing the accessory and selecting "Accessory Settings".
 
