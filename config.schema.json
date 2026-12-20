@@ -99,6 +99,24 @@
               "condition": {
                 "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
               }
+            },
+            "enableOscillation": {
+              "title": "Enable Oscillation Switch",
+              "type": "boolean",
+              "default": true,
+              "description": "Enable the oscillation (swing) switch. Turn off to hide it.",
+              "condition": {
+                "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
+              }
+            },
+            "enableAutoPlus": {
+              "title": "Enable Auto Plus Switch",
+              "type": "boolean",
+              "default": true,
+              "description": "Enable the Auto Plus switch. Turn off to hide it.",
+              "condition": {
+                "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
+              }
             }
           }
         }
@@ -133,7 +151,9 @@
             "devices[].port",
             "devices[].model",
             "devices[].enableBacklight",
-            "devices[].enableBeep"
+            "devices[].enableBeep",
+            "devices[].enableOscillation",
+            "devices[].enableAutoPlus"
           ]
         }
       ]

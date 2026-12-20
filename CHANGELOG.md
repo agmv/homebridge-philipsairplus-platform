@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Add `enableOscillation` and `enableAutoPlus` options (default `true`) to hide the Oscillation and Auto Plus switches; a hidden switch is also removed from the cached accessory
 
 ## [2.1.4] - 2026-12-20
 - Remember the last known state of each device and show it right after Homebridge starts, instead of default values until the device sends its first status (which can take minutes)
