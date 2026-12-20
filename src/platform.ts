@@ -1,12 +1,12 @@
 import { type API, type Characteristic, type DynamicPlatformPlugin,
   type Logging, type PlatformAccessory, type PlatformConfig, type Service } from 'homebridge';
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 import { SmartFanHeaterAccessory } from './smartFanHeaterAccessory.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export enum DeviceType {
   heater,
@@ -67,13 +67,13 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
    */
   async checkPhipsair(): Promise<boolean> {
     try {
-      await execAsync('which phipsair');
+      await execFileAsync('which', ['phipsair']);
       this.log.info('phipsair found');
       return true;
     } catch {
       // Try with python module check as fallback
       try {
-        await execAsync('python3 -c "import phipsair"');
+        await execFileAsync('python3', ['-c', 'import phipsair']);
         this.log.info('phipsair module found');
         return true;
       } catch {
@@ -88,7 +88,7 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
   async fetchDeviceInfo(ipAddress: string, port: number = 5683): Promise<{ deviceId: string; model: string } | null> {
     try {
       this.log.info(`Fetching device info from ${ipAddress}:${port}...`);
-      const { stdout } = await execAsync(`phipsair -H ${ipAddress} -P ${port} status -J`, { timeout: 30000 });
+      const { stdout } = await execFileAsync('phipsair', ['-H', ipAddress, '-P', String(port), 'status', '-J'], { timeout: 30000 });
 
       const data = JSON.parse(stdout);
 
@@ -138,7 +138,7 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
    */
   async discoverDevices() {
     // loop over the discovered devices and register each one if it has not already been registered
-    for (const device of this.config.devices) {
+    for (const device of this.config.devices ?? []) {
       this.log.debug('Processing device:', JSON.stringify(device));
 
       if (!device.active) {
