@@ -298,8 +298,9 @@ export class SmartFanHeater {
     return this.AutoPlusAI === 1;
   }
   
-  setAutoPlusAIStatus(value: number) {
-    this.AutoPlusAI = value;
+  setAutoPlusAIStatus(value: number | boolean) {
+    // HomeKit sends a boolean for a switch; the device reports 1 or 0
+    this.AutoPlusAI = value ? 1 : 0;
   }
 
   getMode() : Mode {
