@@ -1,4 +1,4 @@
-import { ChildProcess, exec, spawn } from 'node:child_process';
+import { ChildProcess, execFile, spawn } from 'node:child_process';
 import { IPv4Address, PlatformAccessory } from 'homebridge';
 
 import { PhilipsAirPlusPlatform } from './platform.js';
@@ -7,6 +7,10 @@ import { fileURLToPath } from 'url';
 
 
 export abstract class AirControlHandler {
+  // Delay before restarting the poll process after it exits unexpectedly (doubles up to the max)
+  private static readonly RESTART_MIN_DELAY_MS = 5_000;
+  private static readonly RESTART_MAX_DELAY_MS = 60_000;
+
   manufacturer: string = 'Philips';
   serialNumber: string = '0000';
   ipAddress: IPv4Address;
@@ -17,6 +21,8 @@ export abstract class AirControlHandler {
   private airControl: ChildProcess | undefined;
   private shutdown: boolean = false;
   private dataBuffer: string = '';
+  private restartTimer: NodeJS.Timeout | undefined;
+  private restartDelayMs: number = AirControlHandler.RESTART_MIN_DELAY_MS;
 
   constructor(
         public readonly platform: PhilipsAirPlusPlatform,
@@ -60,8 +66,10 @@ export abstract class AirControlHandler {
 
   sendCommand(args: unknown[], timeoutInSec?: number) {
     this.platform.log.debug(`CMD: ${args.join(' ')}`, this.accessory.displayName);
+    const [command, ...commandArgs] = args.map(String);
     return new Promise<void>((resolve, reject) => {
-      exec(args.join(' '), (timeoutInSec) ? { timeout: timeoutInSec*60*1000 }: {}, (err, stdout, stderr) => {
+      // execFile does not use a shell, so config values cannot be interpreted as shell syntax
+      execFile(command, commandArgs, (timeoutInSec) ? { timeout: timeoutInSec * 1000 } : {}, (err, stdout, stderr) => {
         if (err) {
           this.platform.log.error('CMD error:', stderr.toString(), this.accessory.displayName);
           return reject(err);
@@ -87,6 +95,8 @@ export abstract class AirControlHandler {
     if (this.airControl) {
 
       this.airControl.stdout?.on('data', (data: Buffer) => {
+        // The process is alive and talking to the device again, so reset the restart back-off
+        this.restartDelayMs = AirControlHandler.RESTART_MIN_DELAY_MS;
         this.dataBuffer += data.toString();
 
         // Process complete lines (each line should be a complete JSON object)
@@ -103,15 +113,25 @@ export abstract class AirControlHandler {
 
       this.airControl.stderr?.on('data', this.onStdErrData.bind(this));
 
-      this.airControl.stderr?.on('exit', () => {
+      // 'close' fires once the process has exited and its stdio streams are closed
+      this.airControl.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
+        this.airControl = undefined;
+        this.dataBuffer = '';
         if (this.shutdown) {
           this.platform.log.debug('airControl process killed (expected)', this.accessory.displayName);
         } else {
-          this.platform.log.error('airControl process killed (not expected)', this.accessory.displayName);
-        }        
+          this.platform.log.error(`airControl process exited unexpectedly (code: ${code}, signal: ${signal})`, this.accessory.displayName);
+          this.scheduleRestart();
+        }
       });
 
-      this.airControl.on('error', this.onError.bind(this));
+      this.airControl.on('error', (error: Error) => {
+        this.onError(error);
+        // A spawn failure (e.g. python3 not found) may not be followed by 'close'
+        if (!this.shutdown) {
+          this.scheduleRestart();
+        }
+      });
 
     } else {
       this.platform.log.error('Failed to spawn process', this.accessory.displayName);
@@ -119,8 +139,31 @@ export abstract class AirControlHandler {
   }
 
 
+  /**
+   * Restart the poll process after a back-off delay. Safe to call more than once; only one restart is pending at a time.
+   */
+  private scheduleRestart() {
+    if (this.shutdown || this.restartTimer) {
+      return;
+    }
+    const delay = this.restartDelayMs;
+    this.restartDelayMs = Math.min(delay * 2, AirControlHandler.RESTART_MAX_DELAY_MS);
+    this.platform.log.warn(`Restarting poll in ${delay / 1000}s`, this.accessory.displayName);
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = undefined;
+      if (!this.shutdown) {
+        this.longPoll();
+      }
+    }, delay);
+  }
+
   kill(shutdown: boolean) {
     this.shutdown = shutdown || false;
+
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = undefined;
+    }
 
     if (this.airControl) {
       this.platform.log.debug('Killing airControl process', this.accessory.displayName);

@@ -3,6 +3,10 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Restart the `phipsair` poll process (with back-off) when it exits unexpectedly, instead of leaving the accessory stale until Homebridge restarts
+- Run `phipsair` and `python3` with `execFile` instead of building shell command strings
+- Fix command timeout: `sendCommand` treated its timeout in seconds as minutes (1 hour instead of 60 seconds)
+- Declare Homebridge `^2.0.0` (stable) in `engines` instead of the 2.0 beta; do not fail when no `devices` are configured
 - Publish to npm automatically from GitHub Actions when a release is published
 
 ## [2.1.1] - 2026-12-20
