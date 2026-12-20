@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.2] - 2026-12-20
 - Restart the `phipsair` poll process (with back-off) when it exits unexpectedly, instead of leaving the accessory stale until Homebridge restarts
 - Run `phipsair` and `python3` with `execFile` instead of building shell command strings
 - Fix command timeout: `sendCommand` treated its timeout in seconds as minutes (1 hour instead of 60 seconds)
