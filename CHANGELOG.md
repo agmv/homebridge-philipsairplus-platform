@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Fall back to the cached deviceId (same IP) instead of removing the accessory from HomeKit when auto-detection fails
 - Rename the "Auto+" switch to "Auto Plus" (the old name was rejected by HAP-NodeJS); the old service is removed automatically
 - Exclude `.claude` local settings from the npm package
+- Declare support for Node.js 26 in `engines`
 
 ## [2.1.0] - 2026-02-16
 - Update dependencies
