@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.5] - 2026-12-20
 - Add `enableOscillation` and `enableAutoPlus` options (default `true`) to hide the Oscillation and Auto Plus switches; a hidden switch is also removed from the cached accessory
 
 ## [2.1.4] - 2026-12-20
