@@ -3,9 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.6] - 2026-12-20
 - After a command, update the related values in HomeKit at once (for example the "Heating" or "Off" state on the thermostat tile) instead of waiting for the next status from the device, which can take 14 seconds or minutes
 - Fix the internal Auto Plus value so it reads back as on after switching it on
-- Commands to a device now run one at a time. A command waiting in the queue is replaced by a newer one for the same setting, and an identical command to the one running shares its result, so tapping a switch repeatedly while the device is slow sends one command instead of one per tap
+- Commands to a device now run one at a time. A command that is still waiting is replaced by a newer one for the same setting, and an identical command to the one already running shares its result
 - Log how long each command took ("Command D03102=1 done after 4.2s", including time spent waiting in the queue) in debug mode, as a warning when it takes 5 seconds or more, and failures with their duration
 
 ## [2.1.5] - 2026-12-20
