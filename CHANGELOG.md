@@ -3,12 +3,17 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.1] - 2026-12-20
 - deviceId auto-detection: log stderr, stdout, exit code and timeout when `phipsair` fails
 - deviceId auto-detection: retry up to 3 times before giving up
 - Fall back to the cached deviceId (same IP) instead of removing the accessory from HomeKit when auto-detection fails
 - Rename the "Auto+" switch to "Auto Plus" (the old name was rejected by HAP-NodeJS); the old service is removed automatically
 - Exclude `.claude` local settings from the npm package
 - Declare support for Node.js 26 in `engines`
+- Remove unused `homebridge-lib` dependency (the plugin no longer has runtime dependencies)
+- Test on Node.js 22, 24 and 26 in CI
+- Update dependencies
 
 ## [2.1.0] - 2026-02-16
 - Update dependencies
