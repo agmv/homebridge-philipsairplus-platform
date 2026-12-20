@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Publish to npm automatically from GitHub Actions when a release is published
 
 ## [2.1.1] - 2026-12-20
 - deviceId auto-detection: log stderr, stdout, exit code and timeout when `phipsair` fails
