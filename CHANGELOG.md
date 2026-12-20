@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 - README: remove the header image, which combined the Philips and Homebridge logos
+- README: point the npm badges at this package (they showed another plugin's version and downloads) and remove the "verified by Homebridge" badge, since the plugin is not verified
 
 ## [2.1.6] - 2026-12-20
 - After a command, update the related values in HomeKit at once (for example the "Heating" or "Off" state on the thermostat tile) instead of waiting for the next status from the device, which can take 14 seconds or minutes
