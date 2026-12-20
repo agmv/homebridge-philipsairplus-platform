@@ -21,6 +21,8 @@ export abstract class AirControlHandler {
   // Delay before restarting the poll process after it exits unexpectedly (doubles up to the max)
   private static readonly RESTART_MIN_DELAY_MS = 5_000;
   private static readonly RESTART_MAX_DELAY_MS = 60_000;
+  // A command that takes at least this long is logged as a warning
+  private static readonly SLOW_COMMAND_SECONDS = 5;
 
   manufacturer: string = 'Philips';
   serialNumber: string = '0000';
@@ -137,7 +139,10 @@ export abstract class AirControlHandler {
         this.platform.log.error(`Command ${cmd.label} failed after ${took}s${queued}`, this.accessory.displayName);
         cmd.waiters.forEach((w) => w.reject(err));
       } else {
-        this.platform.log.info(`Command ${cmd.label} done after ${took}s${queued}`, this.accessory.displayName);
+        // Quiet unless Homebridge runs in debug mode, or the device was slow to answer
+        const slow = Number(took) >= AirControlHandler.SLOW_COMMAND_SECONDS;
+        (slow ? this.platform.log.warn : this.platform.log.debug)
+          .call(this.platform.log, `Command ${cmd.label} done after ${took}s${queued}`, this.accessory.displayName);
         if (stdout) {
           this.platform.log.debug('CMD response:', stdout.toString(), this.accessory.displayName);
           this.onCmdData(stdout);

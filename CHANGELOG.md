@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 - Commands to a device now run one at a time. A command waiting in the queue is replaced by a newer one for the same setting, and an identical command to the one running shares its result, so tapping a switch repeatedly while the device is slow sends one command instead of one per tap
-- Log how long each command took ("Command D03102=1 done after 4.2s"), including time spent waiting in the queue, and failures with their duration
+- Log how long each command took ("Command D03102=1 done after 4.2s", including time spent waiting in the queue) in debug mode, as a warning when it takes 5 seconds or more, and failures with their duration
 
 ## [2.1.5] - 2026-12-20
 - Add `enableOscillation` and `enableAutoPlus` options (default `true`) to hide the Oscillation and Auto Plus switches; a hidden switch is also removed from the cached accessory
