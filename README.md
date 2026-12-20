@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="images/logo.png" height="200">
+    <img src="images/icon.png" height="128" alt="Heater icon">
 </p>
 
 <h1 align="center">homebridge-philipsairplus-platform</h1>

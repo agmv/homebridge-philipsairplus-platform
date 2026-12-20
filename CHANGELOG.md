@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- README: replace the header image, which combined the Philips and Homebridge logos, with an original heater icon (`images/icon.svg` and `images/icon.png`)
 
 ## [2.1.6] - 2026-12-20
 - After a command, update the related values in HomeKit at once (for example the "Heating" or "Off" state on the thermostat tile) instead of waiting for the next status from the device, which can take 14 seconds or minutes
