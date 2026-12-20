@@ -261,6 +261,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         args.push('set', `D0320F=${swingValue}`, '-I');
         this.obj.setSwingMode(enabled);
         await this.sendCommand(args, 60);
+        this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setSwingMode(${value}):`);
       }
@@ -282,6 +283,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         args.push('set', `D03105=${value}`,'-I');
         this.obj.setLightStatus(value as number);
         await this.sendCommand(args, 60);
+        this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setLight(${value}):`);
       }
@@ -303,6 +305,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         args.push('set', `D03130=${(value as number > 0)?100:0}`,'-I');
         this.obj.setBeepStatus(value as number);
         await this.sendCommand(args, 60);
+        this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setBeep(${value}):`);
       }
@@ -324,6 +327,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         args.push('set', `D03180=${value}`,'-I');
         this.obj.setAutoPlusAIStatus(value as number);
         await this.sendCommand(args, 60);
+        this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setAutoPlusAI(${value}):`);
       }
@@ -368,6 +372,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         args.push('set', `D0310E=${value}`,'-I');
         this.obj.setTargetTemperature(value as number);
         await this.sendCommand(args, 60);
+        this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setTargetTemperature(${value}):`);
       }
@@ -440,6 +445,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         await this.setMode(Mode.auto);
         break;
       }
+      this.refreshCharacteristics();
 
     } else {
       this.platform.log.error(`setTargetHeatingCoolingState(${value}): No service or object`, this.accessory.displayName);
@@ -453,6 +459,68 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.error('OnCmdData()', data, this.accessory.displayName);
     } else {
       this.platform.log.success('OnCmdData()', this.accessory.displayName);
+    }
+  }
+
+  /**
+   * Push the current state of the device object into HomeKit. Used when a status arrives, and
+   * after a command succeeds, so related values (like the heating state shown on the thermostat
+   * tile) follow the command at once instead of waiting for the next status.
+   */
+  private refreshCharacteristics() {
+    if (!this.obj) {
+      return;
+    }
+
+    // Required Characteristics
+    if (!this.obj.getActive()) {
+      this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
+        this.platform.Characteristic.CurrentHeatingCoolingState.OFF);
+      this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
+        this.platform.Characteristic.TargetHeatingCoolingState.OFF);
+    } else {
+      switch(this.obj.getMode()) {
+      case Mode.auto:
+        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
+          this.platform.Characteristic.CurrentHeatingCoolingState.HEAT);
+        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
+          this.platform.Characteristic.TargetHeatingCoolingState.AUTO);
+        break;
+      case Mode.ventilation:
+        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
+          this.platform.Characteristic.CurrentHeatingCoolingState.COOL);
+        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
+          this.platform.Characteristic.TargetHeatingCoolingState.COOL);
+        break;
+      default:
+        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
+          this.platform.Characteristic.CurrentHeatingCoolingState.HEAT);
+        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
+          this.platform.Characteristic.TargetHeatingCoolingState.HEAT);
+        break;
+      }
+    }
+    this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentTemperature, this.obj.getCurrentTemp());      
+    this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetTemperature, this.obj.getTargetTemperature());
+    
+    // Optional Characteristics
+    this.thermostatService!.updateCharacteristic(this.platform.Characteristic.Name, this.obj.getName());
+
+    // Light and buttons
+    if (this.swingService) {
+      this.swingService.updateCharacteristic(this.platform.Characteristic.On, this.obj.isSwingEnabled());
+    }
+
+    if (this.lightService) {
+      this.lightService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getLightStatus());
+    }
+
+    if (this.beepService) {
+      this.beepService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getBeepStatus());
+    }
+
+    if (this.autoPlusAIService) {
+      this.autoPlusAIService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
     }
   }
 
@@ -474,56 +542,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         .updateCharacteristic(this.platform.Characteristic.FirmwareRevision, this.obj.getFirmware())
         .updateCharacteristic(this.platform.Characteristic.Model, this.obj.getModel());
             
-      // Required Characteristics
-      if (!this.obj.getActive()) {
-        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
-          this.platform.Characteristic.CurrentHeatingCoolingState.OFF);
-        this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
-          this.platform.Characteristic.TargetHeatingCoolingState.OFF);
-      } else {
-        switch(this.obj.getMode()) {
-        case Mode.auto:
-          this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
-            this.platform.Characteristic.CurrentHeatingCoolingState.HEAT);
-          this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
-            this.platform.Characteristic.TargetHeatingCoolingState.AUTO);
-          break;
-        case Mode.ventilation:
-          this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
-            this.platform.Characteristic.CurrentHeatingCoolingState.COOL);
-          this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
-            this.platform.Characteristic.TargetHeatingCoolingState.COOL);
-          break;
-        default:
-          this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentHeatingCoolingState,
-            this.platform.Characteristic.CurrentHeatingCoolingState.HEAT);
-          this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetHeatingCoolingState, 
-            this.platform.Characteristic.TargetHeatingCoolingState.HEAT);
-          break;
-        }
-      }
-      this.thermostatService!.updateCharacteristic(this.platform.Characteristic.CurrentTemperature, this.obj.getCurrentTemp());      
-      this.thermostatService!.updateCharacteristic(this.platform.Characteristic.TargetTemperature, this.obj.getTargetTemperature());
-      
-      // Optional Characteristics
-      this.thermostatService!.updateCharacteristic(this.platform.Characteristic.Name, this.obj.getName());
-
-      // Light and buttons
-      if (this.swingService) {
-        this.swingService.updateCharacteristic(this.platform.Characteristic.On, this.obj.isSwingEnabled());
-      }
-
-      if (this.lightService) {
-        this.lightService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getLightStatus());
-      }
-
-      if (this.beepService) {
-        this.beepService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getBeepStatus());
-      }
-
-      if (this.autoPlusAIService) {
-        this.autoPlusAIService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
-      }
+      this.refreshCharacteristics();
 
       // Remember real device data (not the restored copy) for the next restart
       if (!cached) {
