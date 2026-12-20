@@ -6,6 +6,17 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 
+interface QueuedCommand {
+  args: string[];
+  timeoutInSec?: number;
+  // Parameters this command sets (e.g. "D03102"), used to replace a waiting command with a newer one
+  key?: string;
+  // What this command sets, for logs (e.g. "D03102=1")
+  label: string;
+  queuedAt: number;
+  waiters: Array<{ resolve: () => void; reject: (error: Error) => void }>;
+}
+
 export abstract class AirControlHandler {
   // Delay before restarting the poll process after it exits unexpectedly (doubles up to the max)
   private static readonly RESTART_MIN_DELAY_MS = 5_000;
@@ -25,6 +36,9 @@ export abstract class AirControlHandler {
   private restartDelayMs: number = AirControlHandler.RESTART_MIN_DELAY_MS;
   private pollStartedAt: number = 0;
   private firstDataLogged: boolean = false;
+  // Commands for a device run one at a time (see sendCommand)
+  private commandQueue: QueuedCommand[] = [];
+  private runningCommand: QueuedCommand | undefined;
 
   constructor(
         public readonly platform: PhilipsAirPlusPlatform,
@@ -66,22 +80,71 @@ export abstract class AirControlHandler {
     this.platform.log.error('onError():', error.message, error.stack, this.accessory.displayName);    
   }
 
+  /**
+   * Send a command to the device. Commands for one device run one at a time, because the device
+   * is slow to answer and several at once only add to the delay. While a command is waiting:
+   * - a newer command that sets the same parameter replaces it (the older caller gets the result
+   *   of the newer one), so tapping a switch repeatedly sends one command, not one per tap;
+   * - an identical command to the one running shares its result.
+   */
   sendCommand(args: unknown[], timeoutInSec?: number) {
     this.platform.log.debug(`CMD: ${args.join(' ')}`, this.accessory.displayName);
-    const [command, ...commandArgs] = args.map(String);
+    const strArgs = args.map(String);
+    const setIndex = strArgs.indexOf('set');
+    const assignments = setIndex >= 0 ? strArgs.slice(setIndex + 1).filter((a) => /^\w+=/.test(a)) : [];
+    const key = assignments.length ? assignments.map((a) => a.split('=')[0]).sort().join(',') : undefined;
+    const label = assignments.length ? assignments.join(' ') : 'command';
+
     return new Promise<void>((resolve, reject) => {
-      // execFile does not use a shell, so config values cannot be interpreted as shell syntax
-      execFile(command, commandArgs, (timeoutInSec) ? { timeout: timeoutInSec * 1000 } : {}, (err, stdout, stderr) => {
-        if (err) {
-          this.platform.log.error('CMD error:', stderr.toString(), this.accessory.displayName);
-          return reject(err);
+      const waiter = { resolve, reject };
+      if (this.runningCommand && this.runningCommand.args.join('\0') === strArgs.join('\0')) {
+        this.runningCommand.waiters.push(waiter);
+        return;
+      }
+      const waiters = [waiter];
+      if (key) {
+        const index = this.commandQueue.findIndex((c) => c.key === key);
+        if (index >= 0) {
+          const [replaced] = this.commandQueue.splice(index, 1);
+          waiters.unshift(...replaced.waiters);
+          this.platform.log.debug(`Replacing waiting command ${replaced.label} with ${label}`, this.accessory.displayName);
         }
+      }
+      this.commandQueue.push({ args: strArgs, timeoutInSec, key, label, queuedAt: Date.now(), waiters });
+      this.runNextCommand();
+    });
+  }
+
+  private runNextCommand() {
+    if (this.runningCommand) {
+      return;
+    }
+    const cmd = this.commandQueue.shift();
+    if (!cmd) {
+      return;
+    }
+    this.runningCommand = cmd;
+    const startedAt = Date.now();
+    const waited = (startedAt - cmd.queuedAt) / 1000;
+    const [command, ...commandArgs] = cmd.args;
+    // execFile does not use a shell, so config values cannot be interpreted as shell syntax
+    execFile(command, commandArgs, (cmd.timeoutInSec) ? { timeout: cmd.timeoutInSec * 1000 } : {}, (err, stdout, stderr) => {
+      const took = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const queued = waited >= 1 ? ` (waited ${waited.toFixed(1)}s in the queue)` : '';
+      this.runningCommand = undefined;
+      if (err) {
+        this.platform.log.error('CMD error:', stderr.toString(), this.accessory.displayName);
+        this.platform.log.error(`Command ${cmd.label} failed after ${took}s${queued}`, this.accessory.displayName);
+        cmd.waiters.forEach((w) => w.reject(err));
+      } else {
+        this.platform.log.info(`Command ${cmd.label} done after ${took}s${queued}`, this.accessory.displayName);
         if (stdout) {
           this.platform.log.debug('CMD response:', stdout.toString(), this.accessory.displayName);
           this.onCmdData(stdout);
         }
-        resolve();
-      });
+        cmd.waiters.forEach((w) => w.resolve());
+      }
+      this.runNextCommand();
     });
   }
 
