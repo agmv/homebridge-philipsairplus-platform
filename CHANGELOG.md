@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.4] - 2026-12-20
 - Remember the last known state of each device and show it right after Homebridge starts, instead of default values until the device sends its first status (which can take minutes)
 - README: document which switches the plugin creates and that the generic "Switch N" numbering shifts when Beep or Backlight are disabled
 
