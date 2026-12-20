@@ -1,13 +1,8 @@
-<p align="center">
-    <img src="images/logo.png" height="200">
-</p>
-
 <h1 align="center">homebridge-philipsairplus-platform</h1>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/homebridge-philipsair-platform"><img src="https://img.shields.io/npm/v/homebridge-philipsair-platform.svg?style=flat-square" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/homebridge-philipsair-platform"><img src="https://img.shields.io/npm/dt/homebridge-philipsair-platform.svg?style=flat-square" alt="npm downloads"></a>
-  <a href="https://github.com/homebridge/homebridge/wiki/Verified-Plugins"><img src="https://badgen.net/badge/homebridge/verified/purple" alt="verified-by-homebridge"></a>
+  <a href="https://www.npmjs.com/package/homebridge-philipsairplus-platform"><img src="https://img.shields.io/npm/v/homebridge-philipsairplus-platform.svg?style=flat-square" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/homebridge-philipsairplus-platform"><img src="https://img.shields.io/npm/dt/homebridge-philipsairplus-platform.svg?style=flat-square" alt="npm downloads"></a>
 </p>
 
 <p align="center">A Homebridge plugin for Philips Air+ Smart Tower Heaters.</p>
