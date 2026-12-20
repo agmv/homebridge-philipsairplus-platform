@@ -17,6 +17,11 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private autoPlusAIService: Service | undefined;
   private obj?: SmartFanHeater = undefined;
 
+  // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
+  // Writing the cache file is throttled; it is also written on shutdown.
+  private static readonly SAVE_INTERVAL_MS = 5 * 60 * 1000;
+  private lastSavedAt = 0;
+
   // Configuration options
   private enableBacklight: boolean;
   private enableBeep: boolean;
@@ -154,8 +159,50 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     this.autoPlusAIService.getCharacteristic(this.platform.Characteristic.On)
       .onSet(this.setAutoPlusAI.bind(this));
 
+    this.restoreLastStatus();
+    this.platform.api.on('shutdown', () => {
+      if (this.accessory.context.lastStatus) {
+        this.saveStatus();
+      }
+    });
+
     this.longPoll();
   
+  }
+
+  /**
+   * Show the last known state right away. A device can take minutes to send its first status after
+   * Homebridge starts, and until then HomeKit would only show default values.
+   */
+  private async restoreLastStatus() {
+    const { lastStatus, lastStatusAt } = this.accessory.context;
+    if (typeof lastStatus !== 'string') {
+      return;
+    }
+    try {
+      JSON.parse(lastStatus);
+    } catch {
+      this.platform.log.warn('Ignoring unreadable saved state', this.accessory.displayName);
+      delete this.accessory.context.lastStatus;
+      delete this.accessory.context.lastStatusAt;
+      return;
+    }
+    const age = typeof lastStatusAt === 'number' ? ` (saved ${Math.round((Date.now() - lastStatusAt) / 60000)} min ago)` : '';
+    this.platform.log.info(`Restoring last known state${age}; waiting for the device to report...`, this.accessory.displayName);
+    await this.onPollData(lastStatus, true);
+  }
+
+  private rememberStatus(data: string) {
+    this.accessory.context.lastStatus = data;
+    this.accessory.context.lastStatusAt = Date.now();
+    if (Date.now() - this.lastSavedAt >= SmartFanHeaterAccessory.SAVE_INTERVAL_MS) {
+      this.saveStatus();
+    }
+  }
+
+  private saveStatus() {
+    this.lastSavedAt = Date.now();
+    this.platform.api.updatePlatformAccessories([this.accessory]);
   }  
 
   /**
@@ -389,7 +436,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
   }
 
-  async onPollData(data: string) {
+  async onPollData(data: string, cached: boolean = false) {
     data = data.toString().replace(/\n$/, '');
     this.platform.log.debug('onPollData', this.accessory.displayName);
     this.platform.log.debug(`onPollData: ${data}`, this.accessory.displayName);
@@ -453,6 +500,11 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       }
 
       this.autoPlusAIService!.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
+
+      // Remember real device data (not the restored copy) for the next restart
+      if (!cached) {
+        this.rememberStatus(data);
+      }
 
     } catch(error) {
       this.handleError(error, 'onPollData(...):');

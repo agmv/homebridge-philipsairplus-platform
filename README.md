@@ -59,6 +59,8 @@ phipsair -H <ip-address> status -J
 
 > **Note:** An idle device can take a long time to answer (10-35 seconds is common), so auto-detection waits up to 90 seconds per attempt, and `phipsair` may look like it hangs when run by hand. The log shows how long the device took to answer.
 
+> **Note:** After a Homebridge restart, an idle device can take from under two minutes to several minutes to send its first status. Until then the plugin shows the last known state of each device (saved in Homebridge's accessory cache), and updates it as soon as the device reports.
+
 > **Note:** The plugin will check if `phipsair` is installed at startup. If not found, an error message will be displayed in the logs.
 
 ## Example Config
