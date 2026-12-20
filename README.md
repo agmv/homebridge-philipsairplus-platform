@@ -57,6 +57,8 @@ If you prefer to manually get the deviceId, use the following phipsair command:
 phipsair -H <ip-address> status -J
 ```
 
+> **Note:** An idle device can take a long time to answer (10-35 seconds is common), so auto-detection waits up to 90 seconds per attempt, and `phipsair` may look like it hangs when run by hand. The log shows how long the device took to answer.
+
 > **Note:** The plugin will check if `phipsair` is installed at startup. If not found, an error message will be displayed in the logs.
 
 ## Example Config

@@ -8,6 +8,10 @@ import { SmartFanHeaterAccessory } from './smartFanHeaterAccessory.js';
 
 const execFileAsync = promisify(execFile);
 
+// An idle device can take a long time to answer a status request (up to ~35s measured, with 9-16s common),
+// so give it plenty of time before giving up.
+const STATUS_TIMEOUT_MS = 90_000;
+
 export enum DeviceType {
   heater,
   thermostat
@@ -86,14 +90,16 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
    * Fetch device info from IP address using phipsair
    */
   async fetchDeviceInfo(ipAddress: string, port: number = 5683): Promise<{ deviceId: string; model: string } | null> {
+    const startedAt = Date.now();
+    const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1);
     try {
-      this.log.info(`Fetching device info from ${ipAddress}:${port}...`);
-      const { stdout } = await execFileAsync('phipsair', ['-H', ipAddress, '-P', String(port), 'status', '-J'], { timeout: 30000 });
+      this.log.info(`Fetching device info from ${ipAddress}:${port} (can take up to ${STATUS_TIMEOUT_MS / 1000}s)...`);
+      const { stdout } = await execFileAsync('phipsair', ['-H', ipAddress, '-P', String(port), 'status', '-J'], { timeout: STATUS_TIMEOUT_MS });
 
       const data = JSON.parse(stdout);
 
       if (data.DeviceId) {
-        this.log.info(`Device detected: ${data.D01S05} (ID: ${data.DeviceId})`);
+        this.log.info(`Device detected: ${data.D01S05} (ID: ${data.DeviceId}), status answered after ${elapsed()}s`);
         return {
           deviceId: data.DeviceId,
           model: data.D01S05 || 'Unknown',
@@ -103,9 +109,9 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
       return null;
     } catch (error) {
       const err = error as Error & { stderr?: string; stdout?: string; code?: number | string; killed?: boolean };
-      this.log.error(`Failed to fetch device info from ${ipAddress}:`, err.message);
+      this.log.error(`Failed to fetch device info from ${ipAddress} after ${elapsed()}s:`, err.message);
       if (err.killed) {
-        this.log.error('phipsair timed out after 30s (no answer from the device on UDP port ' + port + ')');
+        this.log.error(`phipsair timed out after ${STATUS_TIMEOUT_MS / 1000}s (no answer from the device on UDP port ${port})`);
       }
       if (err.code !== undefined) {
         this.log.error(`phipsair exit code: ${err.code}`);

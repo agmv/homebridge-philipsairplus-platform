@@ -23,6 +23,8 @@ export abstract class AirControlHandler {
   private dataBuffer: string = '';
   private restartTimer: NodeJS.Timeout | undefined;
   private restartDelayMs: number = AirControlHandler.RESTART_MIN_DELAY_MS;
+  private pollStartedAt: number = 0;
+  private firstDataLogged: boolean = false;
 
   constructor(
         public readonly platform: PhilipsAirPlusPlatform,
@@ -88,6 +90,8 @@ export abstract class AirControlHandler {
     args.push('status-observe', '-J');
 
     this.platform.log.info('Starting poll:', this.accessory.displayName);
+    this.pollStartedAt = Date.now();
+    this.firstDataLogged = false;
     this.platform.log.debug('Poll command:', args.join(' '), this.accessory.displayName);
 
     this.airControl = spawn(args.shift() as string, args, { stdio: ['ignore','pipe','pipe'] });
@@ -106,6 +110,11 @@ export abstract class AirControlHandler {
           this.dataBuffer = this.dataBuffer.substring(newlineIndex + 1);
 
           if (line) {
+            if (!this.firstDataLogged) {
+              this.firstDataLogged = true;
+              const seconds = ((Date.now() - this.pollStartedAt) / 1000).toFixed(1);
+              this.platform.log.info(`First status received after ${seconds}s`, this.accessory.displayName);
+            }
             this.onPollData(line);
           }
         }
