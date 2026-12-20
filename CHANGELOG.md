@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- deviceId auto-detection: wait up to 90s (was 30s) for the device to answer, since an idle device has taken 34s to answer a status request
+- Log how long the device took to answer status, both during auto-detection and for the first poll update
 
 ## [2.1.2] - 2026-12-20
 - Restart the `phipsair` poll process (with back-off) when it exits unexpectedly, instead of leaving the accessory stale until Homebridge restarts
