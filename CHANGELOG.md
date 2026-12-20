@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- README: document which switches the plugin creates and that the generic "Switch N" numbering shifts when Beep or Backlight are disabled
 
 ## [2.1.3] - 2026-12-20
 - deviceId auto-detection: wait up to 90s (was 30s) for the device to answer, since an idle device has taken 34s to answer a status request
