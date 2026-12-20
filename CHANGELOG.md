@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Catch and log errors while setting up devices at startup instead of leaving an unhandled rejection. A device that fails to set up no longer stops the others, and its cached accessory is kept in HomeKit instead of being removed
 
 ## [2.1.7] - 2026-12-20
 - README: remove the header image, which combined the Philips and Homebridge logos
