@@ -7,11 +7,13 @@
   "footerDisplay": "The plugin uses a library (phipsair) based on python3. So these requirements need to be installed first.",
   "schema": {
     "type": "object",
+    "required": [
+      "name"
+    ],
     "properties": {
       "name": {
         "title": "Name",
         "type": "string",
-        "required": true,
         "default": "PhilipsAirPlusPlatform",
         "description": "Name for the log."
       },
@@ -20,6 +22,10 @@
         "type": "array",
         "items": {
           "type": "object",
+          "required": [
+            "name",
+            "ip_address"
+          ],
           "properties": {
             "active": {
               "title": "Active",
@@ -34,7 +40,6 @@
             "name": {
               "title": "Name",
               "type": "string",
-              "required": true,
               "description": "Device display name",
               "condition": {
                 "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
@@ -51,7 +56,6 @@
             "ip_address": {
               "title": "IP Address",
               "type": "string",
-              "required": true,
               "format": "ipv4",
               "placeholder": "10.0.1.16",
               "description": "IP address of your device.",

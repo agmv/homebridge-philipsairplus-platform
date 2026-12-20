@@ -2,7 +2,7 @@
   "name": "homebridge-philipsairplus-platform",
   "displayName": "Philips Air+",
   "type": "module",
-  "version": "2.1.8",
+  "version": "2.1.9",
   "description": "Homebridge plugin for Philips Air+ Smart Fan Heater (CX3120, CX5120).",
   "author": "André Vieira",
   "license": "MIT",
@@ -17,6 +17,7 @@
   "keywords": [
     "philips",
     "homebridge-plugin",
+    "supports-hap",
     "air",
     "homekit",
     "temperature",
