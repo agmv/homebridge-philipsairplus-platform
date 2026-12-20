@@ -25,6 +25,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   // Configuration options
   private enableBacklight: boolean;
   private enableBeep: boolean;
+  private enableOscillation: boolean;
+  private enableAutoPlus: boolean;
   private deviceModelOverride?: DeviceModel;
 
   constructor(
@@ -37,6 +39,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     const device = accessory.context.device;
     this.enableBacklight = device.enableBacklight ?? true;
     this.enableBeep = device.enableBeep ?? true;
+    this.enableOscillation = device.enableOscillation ?? true;
+    this.enableAutoPlus = device.enableAutoPlus ?? true;
     // "auto" means auto-detect, so we don't set an override
     this.deviceModelOverride = (device.model && device.model !== 'auto') ? device.model as DeviceModel : undefined;
 
@@ -101,12 +105,20 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     if (oldSwingService) {
       this.accessory.removeService(oldSwingService);
     }
-    this.swingService = this.accessory.getService('Oscillation') ||
-      this.accessory.addService(this.platform.Service.Switch, 'Oscillation', 'SWING');
+    if (this.enableOscillation) {
+      this.swingService = this.accessory.getService('Oscillation') ||
+        this.accessory.addService(this.platform.Service.Switch, 'Oscillation', 'SWING');
 
-    this.swingService.setCharacteristic(this.platform.Characteristic.On, false);
-    this.swingService.getCharacteristic(this.platform.Characteristic.On)
-      .onSet(this.setSwingMode.bind(this));
+      this.swingService.setCharacteristic(this.platform.Characteristic.On, false);
+      this.swingService.getCharacteristic(this.platform.Characteristic.On)
+        .onSet(this.setSwingMode.bind(this));
+    } else {
+      const existingSwingService = this.accessory.getService('Oscillation');
+      if (existingSwingService) {
+        this.platform.log.info('Removing Oscillation service (disabled in config)', this.accessory.displayName);
+        this.accessory.removeService(existingSwingService);
+      }
+    }
 
     // Backlight (optional - not available on all models like CX3120)
     if (this.enableBacklight) {
@@ -152,12 +164,20 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         this.accessory.removeService(oldAutoPlusService);
       }
     }
-    this.autoPlusAIService = this.accessory.getService('Auto Plus') ||
-      this.accessory.addService(this.platform.Service.Switch, 'Auto Plus', 'AUTO_PLUS_AI');
+    if (this.enableAutoPlus) {
+      this.autoPlusAIService = this.accessory.getService('Auto Plus') ||
+        this.accessory.addService(this.platform.Service.Switch, 'Auto Plus', 'AUTO_PLUS_AI');
 
-    this.autoPlusAIService.setCharacteristic(this.platform.Characteristic.On, false);
-    this.autoPlusAIService.getCharacteristic(this.platform.Characteristic.On)
-      .onSet(this.setAutoPlusAI.bind(this));
+      this.autoPlusAIService.setCharacteristic(this.platform.Characteristic.On, false);
+      this.autoPlusAIService.getCharacteristic(this.platform.Characteristic.On)
+        .onSet(this.setAutoPlusAI.bind(this));
+    } else {
+      const existingAutoPlusService = this.accessory.getService('Auto Plus');
+      if (existingAutoPlusService) {
+        this.platform.log.info('Removing Auto Plus service (disabled in config)', this.accessory.displayName);
+        this.accessory.removeService(existingAutoPlusService);
+      }
+    }
 
     this.restoreLastStatus();
     this.platform.api.on('shutdown', () => {
@@ -489,7 +509,9 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.thermostatService!.updateCharacteristic(this.platform.Characteristic.Name, this.obj.getName());
 
       // Light and buttons
-      this.swingService!.updateCharacteristic(this.platform.Characteristic.On, this.obj.isSwingEnabled());
+      if (this.swingService) {
+        this.swingService.updateCharacteristic(this.platform.Characteristic.On, this.obj.isSwingEnabled());
+      }
 
       if (this.lightService) {
         this.lightService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getLightStatus());
@@ -499,7 +521,9 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         this.beepService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getBeepStatus());
       }
 
-      this.autoPlusAIService!.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
+      if (this.autoPlusAIService) {
+        this.autoPlusAIService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
+      }
 
       // Remember real device data (not the restored copy) for the next restart
       if (!cached) {
