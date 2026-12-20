@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.7] - 2026-12-20
 - README: remove the header image, which combined the Philips and Homebridge logos
 - README: point the npm badges at this package (they showed another plugin's version and downloads) and remove the "verified by Homebridge" badge, since the plugin is not verified
 
