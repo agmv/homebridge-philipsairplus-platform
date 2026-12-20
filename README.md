@@ -1,7 +1,3 @@
-<p align="center">
-    <img src="images/icon.png" height="128" alt="Heater icon">
-</p>
-
 <h1 align="center">homebridge-philipsairplus-platform</h1>
 
 <p align="center">
