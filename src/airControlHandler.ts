@@ -23,6 +23,12 @@ export abstract class AirControlHandler {
   private static readonly RESTART_MAX_DELAY_MS = 60_000;
   // A command that takes at least this long is logged as a warning
   private static readonly SLOW_COMMAND_SECONDS = 5;
+  // A connected device reports back almost at once after a command. If nothing arrives within this time,
+  // the status connection is probably dead and is opened again.
+  private static readonly NO_REPLY_MS = 30_000;
+  // The status connection can also die without any command (e.g. after a Wi-Fi drop) and nothing reports it,
+  // so it is opened again after this long without a status. Kept long: an idle device can take minutes to answer.
+  private static readonly SILENCE_MS = 30 * 60_000;
 
   manufacturer: string = 'Philips';
   serialNumber: string = '0000';
@@ -38,6 +44,9 @@ export abstract class AirControlHandler {
   private restartDelayMs: number = AirControlHandler.RESTART_MIN_DELAY_MS;
   private pollStartedAt: number = 0;
   private firstDataLogged: boolean = false;
+  private lastDataAt: number = 0;
+  private replyTimer: NodeJS.Timeout | undefined;
+  private silenceTimer: NodeJS.Timeout | undefined;
   // Commands for a device run one at a time (see sendCommand)
   private commandQueue: QueuedCommand[] = [];
   private runningCommand: QueuedCommand | undefined;
@@ -100,6 +109,14 @@ export abstract class AirControlHandler {
     return new Promise<void>((resolve, reject) => {
       const waiter = { resolve, reject };
       if (this.runningCommand && this.runningCommand.args.join('\0') === strArgs.join('\0')) {
+        // This is now the latest wish, so a waiting command for the same setting must not run after it
+        // (on, off, on while the first "on" is running has to end on)
+        const index = key ? this.commandQueue.findIndex((c) => c.key === key) : -1;
+        if (index >= 0) {
+          const [dropped] = this.commandQueue.splice(index, 1);
+          this.runningCommand.waiters.push(...dropped.waiters);
+          this.platform.log.debug(`Dropping waiting command ${dropped.label}, ${label} is already running`, this.accessory.displayName);
+        }
         this.runningCommand.waiters.push(waiter);
         return;
       }
@@ -148,25 +165,78 @@ export abstract class AirControlHandler {
           this.onCmdData(stdout);
         }
         cmd.waiters.forEach((w) => w.resolve());
+        if (cmd.key) {
+          this.expectStatusSince(startedAt);
+        }
       }
       this.runNextCommand();
     });
   }
 
-  longPoll() {
+  /**
+   * After a command, the device should send its new state. Reconnect if it stays silent.
+   */
+  private expectStatusSince(time: number) {
+    if (this.shutdown || this.replyTimer || !this.airControl || this.lastDataAt >= time) {
+      return;
+    }
+    this.replyTimer = setTimeout(() => {
+      this.replyTimer = undefined;
+      this.platform.log.warn(`No status ${AirControlHandler.NO_REPLY_MS / 1000}s after a command, reconnecting`,
+        this.accessory.displayName);
+      this.restartPoll();
+    }, AirControlHandler.NO_REPLY_MS);
+  }
+
+  private watchForSilence() {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = setTimeout(() => {
+      this.platform.log.debug(`No status for ${AirControlHandler.SILENCE_MS / 60_000} min, reconnecting`, this.accessory.displayName);
+      this.restartPoll(true);
+    }, AirControlHandler.SILENCE_MS);
+  }
+
+  private clearStatusTimers() {
+    clearTimeout(this.replyTimer);
+    clearTimeout(this.silenceTimer);
+    this.replyTimer = undefined;
+    this.silenceTimer = undefined;
+  }
+
+  /** Replace the running poll process with a new one */
+  private restartPoll(routine: boolean = false) {
+    // Nothing to replace while shutting down or while a restart after a crash is pending
+    if (this.shutdown || !this.airControl) {
+      return;
+    }
+    this.kill(false);
+    this.longPoll(routine);
+  }
+
+  longPoll(routine: boolean = false) {
+    // A routine reconnect happens regularly on idle devices, so it is only logged in debug mode
+    const logPoll = (message: string) => (routine ? this.platform.log.debug : this.platform.log.info)
+      .call(this.platform.log, message, this.accessory.displayName);
+
     const args = [...this.args];
     args.push('status-observe', '-J');
 
-    this.platform.log.info('Starting poll:', this.accessory.displayName);
+    logPoll('Starting poll:');
     this.pollStartedAt = Date.now();
     this.firstDataLogged = false;
     this.platform.log.debug('Poll command:', args.join(' '), this.accessory.displayName);
 
-    this.airControl = spawn(args.shift() as string, args, { stdio: ['ignore','pipe','pipe'] });
+    const child = spawn(args.shift() as string, args, { stdio: ['ignore','pipe','pipe'] });
+    this.airControl = child;
 
     if (this.airControl) {
+      this.watchForSilence();
 
       this.airControl.stdout?.on('data', (data: Buffer) => {
+        // Ignore output left over from a process that was replaced
+        if (child !== this.airControl) {
+          return;
+        }
         // The process is alive and talking to the device again, so reset the restart back-off
         this.restartDelayMs = AirControlHandler.RESTART_MIN_DELAY_MS;
         this.dataBuffer += data.toString();
@@ -178,10 +248,14 @@ export abstract class AirControlHandler {
           this.dataBuffer = this.dataBuffer.substring(newlineIndex + 1);
 
           if (line) {
+            this.lastDataAt = Date.now();
+            clearTimeout(this.replyTimer);
+            this.replyTimer = undefined;
+            this.watchForSilence();
             if (!this.firstDataLogged) {
               this.firstDataLogged = true;
               const seconds = ((Date.now() - this.pollStartedAt) / 1000).toFixed(1);
-              this.platform.log.info(`First status received after ${seconds}s`, this.accessory.displayName);
+              logPoll(`First status received after ${seconds}s`);
             }
             this.onPollData(line);
           }
@@ -192,20 +266,22 @@ export abstract class AirControlHandler {
 
       // 'close' fires once the process has exited and its stdio streams are closed
       this.airControl.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
+        // kill() lets go of the process first, so this one was stopped on purpose
+        if (child !== this.airControl) {
+          this.platform.log.debug('airControl process killed (expected)', this.accessory.displayName);
+          return;
+        }
         this.airControl = undefined;
         this.dataBuffer = '';
-        if (this.shutdown) {
-          this.platform.log.debug('airControl process killed (expected)', this.accessory.displayName);
-        } else {
-          this.platform.log.error(`airControl process exited unexpectedly (code: ${code}, signal: ${signal})`, this.accessory.displayName);
-          this.scheduleRestart();
-        }
+        this.clearStatusTimers();
+        this.platform.log.error(`airControl process exited unexpectedly (code: ${code}, signal: ${signal})`, this.accessory.displayName);
+        this.scheduleRestart();
       });
 
       this.airControl.on('error', (error: Error) => {
         this.onError(error);
         // A spawn failure (e.g. python3 not found) may not be followed by 'close'
-        if (!this.shutdown) {
+        if (!this.shutdown && child === this.airControl) {
           this.scheduleRestart();
         }
       });
@@ -236,6 +312,7 @@ export abstract class AirControlHandler {
 
   kill(shutdown: boolean) {
     this.shutdown = shutdown || false;
+    this.clearStatusTimers();
 
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);

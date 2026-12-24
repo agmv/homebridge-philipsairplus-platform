@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status. Before, HomeKit could show an old state for days until Homebridge was restarted
+- Fix on, off, on tapped while the first "on" was still running ending with the device off
 - Show the backlight as on in HomeKit when it is on. The device reports 100, which HomeKit read as off
 
 ## [2.1.9] - 2026-12-20
