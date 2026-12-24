@@ -161,3 +161,70 @@ test('a command that keeps failing rejects, and the next one still runs', async 
     close();
   }
 });
+
+const until = async (condition) => {
+  for (let i = 0; i < 100 && !condition(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+test('a status that cannot be read is reported and observing goes on', async () => {
+  const device = createSocket('udp4');
+  device.on('message', (data, from) => {
+    const request = decodeMessage(data);
+    const reply = (payload) => device.send(encodeMessage(message({ code: 69, token: request.token, payload: Buffer.from(payload) })),
+      from.port, from.address);
+    if (request.options.some((o) => o.number === 6)) {
+      reply('not encrypted');
+      reply(encrypt(JSON.stringify({ state: { reported: { D03102: 1 } } }), '00000001'));
+    } else {
+      reply('00000010');
+    }
+  });
+  await new Promise((resolve) => device.bind(0, '127.0.0.1', resolve));
+  const client = new PhilipsCoapClient('127.0.0.1', { port: device.address().port });
+  const seen = [];
+  const errors = [];
+  try {
+    await client.connect();
+    client.observeStatus((s) => seen.push(s.D03102), (e) => errors.push(e.message));
+    await until(() => seen.length);
+    assert.deepEqual(seen, [1]);
+    assert.equal(errors.length, 1);
+  } finally {
+    client.close();
+    device.close();
+  }
+});
+
+test('an unexpected confirmable message is reset', async () => {
+  const device = createSocket('udp4');
+  const resets = [];
+  device.on('message', (data, from) => {
+    const request = decodeMessage(data);
+    if (request.type === CoapType.RST) {
+      resets.push(request.messageId);
+      return;
+    }
+    const send = (over) => device.send(encodeMessage(message({ code: 69, ...over })), from.port, from.address);
+    send({ token: request.token, payload: Buffer.from('00000010') });
+    send({ token: Buffer.from('zzzz'), type: CoapType.CON, messageId: 99 });
+  });
+  await new Promise((resolve) => device.bind(0, '127.0.0.1', resolve));
+  const client = new PhilipsCoapClient('127.0.0.1', { port: device.address().port });
+  try {
+    await client.connect();
+    await until(() => resets.length);
+    assert.deepEqual(resets, [99]);
+  } finally {
+    client.close();
+    device.close();
+  }
+});
+
+test('commands are refused before connecting and after closing', async () => {
+  await assert.rejects(new PhilipsCoapClient('127.0.0.1').setValues({ D03102: 1 }), /Not connected/);
+  const { client, close } = await controlDevice(() => 'success');
+  close();
+  await assert.rejects(client.setValues({ D03102: 1 }), /Not connected/);
+});
