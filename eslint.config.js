@@ -32,4 +32,11 @@ export default tseslint.config(
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    // Tests and scripts are plain Node programs
+    files: ['test/**/*.mjs', 'scripts/**/*.mjs'],
+    languageOptions: {
+      globals: { Buffer: 'readonly', console: 'readonly', process: 'readonly', setTimeout: 'readonly' },
+    },
+  },
 );
