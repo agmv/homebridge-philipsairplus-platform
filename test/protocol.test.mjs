@@ -95,3 +95,69 @@ test('gives up when the device never answers', async () => {
     device.close();
   }
 });
+
+// A stand-in device that records commands. `answer` decides what it replies to each one (undefined: nothing)
+async function controlDevice(answer) {
+  const device = createSocket('udp4');
+  const commands = [];
+  let syncs = 0;
+  device.on('message', (data, from) => {
+    const request = decodeMessage(data);
+    const reply = (payload) => device.send(encodeMessage(message({ code: 69, token: request.token, payload: Buffer.from(payload) })),
+      from.port, from.address);
+    const path = request.options.filter((o) => o.number === 11).map((o) => o.value.toString()).join('/');
+    if (path === 'sys/dev/sync') {
+      reply(['00000010', '00000100'][syncs++] ?? '00001000');
+    } else if (path === 'sys/dev/control') {
+      const text = request.payload.toString();
+      commands.push({ key: text.slice(0, 8), desired: JSON.parse(decrypt(text)).state.desired });
+      const status = answer(commands.length);
+      if (status) {
+        reply(JSON.stringify({ status }));
+      }
+    }
+  });
+  await new Promise((resolve) => device.bind(0, '127.0.0.1', resolve));
+  const client = new PhilipsCoapClient('127.0.0.1', { port: device.address().port, commandTimeoutMs: 50, commandAttempts: 3 });
+  await client.connect();
+  return { client, commands, syncs: () => syncs, close: () => {
+    client.close(); device.close();
+  } };
+}
+
+test('commands are sent one at a time, each with the next key', async () => {
+  const { client, commands, syncs, close } = await controlDevice(() => 'success');
+  try {
+    await Promise.all([client.setValues({ D03102: 1 }), client.setValues({ D0310C: 0 })]);
+    assert.deepEqual(commands.map((c) => c.key), ['00000011', '00000012']);
+    assert.deepEqual(commands[0].desired, { CommandType: 'app', DeviceId: '', EnduserId: '', D03102: 1 });
+    assert.equal(commands[1].desired.D0310C, 0);
+    assert.equal(syncs(), 1);
+  } finally {
+    close();
+  }
+});
+
+test('a refused or unanswered command is sent again after a new sync', async () => {
+  const { client, commands, syncs, close } = await controlDevice((count) => [undefined, 'failed', 'success'][count - 1]);
+  try {
+    await client.setValues({ D03102: 1 });
+    assert.deepEqual(commands.map((c) => c.key), ['00000011', '00000101', '00001001']);
+    assert.equal(syncs(), 3);
+  } finally {
+    close();
+  }
+});
+
+test('a command that keeps failing rejects, and the next one still runs', async () => {
+  const { client, commands, close } = await controlDevice((count) => (count > 3 ? 'success' : 'failed'));
+  try {
+    const first = client.setValues({ D03102: 1 });
+    const second = client.setValues({ D03102: 0 });
+    await assert.rejects(first, /after 3 attempts/);
+    await second;
+    assert.equal(commands.length, 4);
+  } finally {
+    close();
+  }
+});

@@ -1,9 +1,9 @@
-// Read side of the local protocol of Philips Air+ devices: sync, then observe the status.
+// The local protocol of Philips Air+ devices: sync, observe the status and send commands.
 import { randomBytes, randomInt } from 'node:crypto';
 import { createSocket, type Socket } from 'node:dgram';
 
 import { CoapCode, CoapMessage, CoapOption, CoapType, decodeMessage, encodeMessage } from './coap.js';
-import { decrypt } from './encryption.js';
+import { decrypt, encrypt, nextKey } from './encryption.js';
 
 export type DeviceStatus = Record<string, unknown>;
 
@@ -12,13 +12,22 @@ export interface ClientOptions {
   // How often to ask again while the device has not answered the sync
   syncRetryMs?: number;
   syncAttempts?: number;
+  // How long to wait for the answer to a command before sending it again, and how often to try
+  commandTimeoutMs?: number;
+  commandAttempts?: number;
 }
+
+export type CommandValues = Record<string, string | number | boolean>;
 
 export class PhilipsCoapClient {
   private socket: Socket | undefined;
   private messageId = randomInt(0x10000);
   private readonly handlers = new Map<string, (message: CoapMessage) => void>();
   private onError: (error: Error) => void = () => {};
+  // Counts up with each command; the device gives the starting value when syncing
+  private key = '';
+  // Commands go one at a time, so each uses the key after the one before
+  private commands: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly host: string, private readonly options: ClientOptions = {}) {}
 
@@ -39,6 +48,16 @@ export class PhilipsCoapClient {
   }
 
   /**
+   * Set one or more values, for example { D03102: 1 }. Resolves when the device confirms. A command that is
+   * refused or not answered is sent again after a new sync; setting a value twice does no harm.
+   */
+  setValues(values: CommandValues): Promise<void> {
+    const result = this.commands.then(() => this.command(values));
+    this.commands = result.catch(() => {});
+    return result;
+  }
+
+  /**
    * Call onStatus with the current state and again each time the device reports a change. The first state
    * can take minutes from an idle device. Problems are passed to onError; neither callback ends the observation.
    */
@@ -50,6 +69,44 @@ export class PhilipsCoapClient {
       } catch (error) {
         onError(error as Error);
       }
+    });
+  }
+
+  private async command(values: CommandValues) {
+    const attempts = this.options.commandAttempts ?? 5;
+    const payload = JSON.stringify({ state: { desired: { CommandType: 'app', DeviceId: '', EnduserId: '', ...values } } });
+    for (let attempt = 1; ; attempt++) {
+      if (!this.socket) {
+        throw new Error('Not connected');
+      }
+      this.key = nextKey(this.key);
+      if (await this.control(encrypt(payload, this.key))) {
+        return;
+      }
+      if (attempt >= attempts) {
+        throw new Error(`${this.host} did not accept the command after ${attempts} attempts`);
+      }
+      await this.sync();
+    }
+  }
+
+  /** Send an encrypted command once. False if the device refuses it or does not answer in time. */
+  private control(encrypted: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      let token = '';
+      const timer = setTimeout(() => {
+        this.handlers.delete(token);
+        resolve(false);
+      }, this.options.commandTimeoutMs ?? 3000);
+      token = this.request(CoapCode.POST, '/sys/dev/control', { payload: Buffer.from(encrypted) }, (message) => {
+        clearTimeout(timer);
+        this.handlers.delete(token);
+        try {
+          resolve(JSON.parse(message.payload.toString()).status === 'success');
+        } catch {
+          resolve(false);
+        }
+      });
     });
   }
 
@@ -80,7 +137,8 @@ export class PhilipsCoapClient {
         this.handlers.delete(token);
         token = this.request(CoapCode.POST, '/sys/dev/sync', { payload: challenge }, (message) => {
           finish();
-          resolve(message.payload.toString());
+          this.key = message.payload.toString();
+          resolve(this.key);
         });
         timer = setTimeout(attempt, this.options.syncRetryMs ?? 3000);
       };
