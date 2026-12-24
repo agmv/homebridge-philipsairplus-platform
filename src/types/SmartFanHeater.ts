@@ -34,6 +34,12 @@ export enum TemperatureUnit {
   FAHRENHEIT = 1
 }
 
+export const MAX_TIMER_HOURS = 12;
+
+export function timerValue(hours: number): number {
+  return hours > 0 ? hours + 1 : 0;
+}
+
 export class SmartFanHeater {
   private D01102: number = 0;
   private Name: string = ''; //name
@@ -254,7 +260,8 @@ export class SmartFanHeater {
   }
   
   getLightStatus() : boolean {
-    return this.LightBulb;
+    // The device reports 100 when the backlight is on, which HomeKit would read as off
+    return Number(this.LightBulb) > 0;
   }
   
   setLightStatus(value: number) {
@@ -301,6 +308,16 @@ export class SmartFanHeater {
   setAutoPlusAIStatus(value: number | boolean) {
     // HomeKit sends a boolean for a switch; the device reports 1 or 0
     this.AutoPlusAI = value ? 1 : 0;
+  }
+
+  // The device's timer value is 0 for off and otherwise one more than the hours: 2 is 1 hour, 13 is 12 hours
+  getTimerHours() : number {
+    // 1 is half an hour, which the Air+ app does not offer; it is shown as 1 hour so the timer does not look off
+    return this.D03110 > 0 ? Math.max(this.D03110 - 1, 1) : 0;
+  }
+
+  setTimerHours(hours: number) {
+    this.D03110 = timerValue(hours);
   }
 
   getMode() : Mode {

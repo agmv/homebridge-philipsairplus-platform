@@ -2,7 +2,7 @@ import { PlatformAccessory, Service, type CharacteristicValue } from 'homebridge
 
 import { PhilipsAirPlusPlatform } from './platform.js';
 import { AirControlHandler } from './airControlHandler.js';
-import { DeviceModel, Mode, SmartFanHeater } from './types/SmartFanHeater.js';
+import { DeviceModel, Mode, SmartFanHeater, MAX_TIMER_HOURS, timerValue } from './types/SmartFanHeater.js';
 
 /**
  * Platform Accessory
@@ -15,6 +15,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private lightService: Service | undefined;
   private beepService: Service | undefined;
   private autoPlusAIService: Service | undefined;
+  // One switch per duration chosen in the settings, keyed by its hours
+  private timerServices = new Map<number, Service>();
   private obj?: SmartFanHeater = undefined;
 
   // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
@@ -27,6 +29,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private enableBeep: boolean;
   private enableOscillation: boolean;
   private enableAutoPlus: boolean;
+  private timerHours: number[];
   private deviceModelOverride?: DeviceModel;
 
   constructor(
@@ -41,6 +44,14 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     this.enableBeep = device.enableBeep ?? true;
     this.enableOscillation = device.enableOscillation ?? true;
     this.enableAutoPlus = device.enableAutoPlus ?? true;
+    // Typed in the settings as "1, 2"; a list written by hand in config.json works too
+    const chosen = String(device.timerHours ?? '').split(/[\s,;]+/).filter(Boolean).map(Number);
+    const valid = (hours: number) => Number.isInteger(hours) && hours >= 1 && hours <= MAX_TIMER_HOURS;
+    if (!chosen.every(valid)) {
+      this.platform.log.warn(`timerHours "${device.timerHours}": only whole hours from 1 to ${MAX_TIMER_HOURS} are used`,
+        accessory.displayName);
+    }
+    this.timerHours = [...new Set(chosen.filter(valid))].sort((x, y) => x - y);
     // "auto" means auto-detect, so we don't set an override
     this.deviceModelOverride = (device.model && device.model !== 'auto') ? device.model as DeviceModel : undefined;
 
@@ -179,6 +190,27 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       }
     }
 
+    // Sleep timer. HomeKit has no timer for a thermostat, so there is a switch for each chosen duration
+    for (const service of [...this.accessory.services]) {
+      if (service.subtype?.startsWith('TIMER') && !this.timerHours.some((hours) => service.subtype === `TIMER_${hours}`)) {
+        this.platform.log.info(`Removing ${service.displayName} service (not chosen in config)`, this.accessory.displayName);
+        this.accessory.removeService(service);
+      }
+    }
+    for (const hours of this.timerHours) {
+      const name = `Timer ${hours}h`;
+      let service = this.accessory.getServiceById(this.platform.Service.Switch, `TIMER_${hours}`);
+      if (!service) {
+        service = this.accessory.addService(this.platform.Service.Switch, name, `TIMER_${hours}`);
+        // Without this the Home app calls it "Switch". Set only once, so a new name given in the app is kept
+        service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
+        service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
+      }
+      service.getCharacteristic(this.platform.Characteristic.On)
+        .onSet((value) => this.setTimerSwitch(hours, value));
+      this.timerServices.set(hours, service);
+    }
+
     this.restoreLastStatus();
     this.platform.api.on('shutdown', () => {
       if (this.accessory.context.lastStatus) {
@@ -237,7 +269,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03102=${value}`,'-I');
         this.obj.setActive(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
       } catch (error) {
         this.handleError(error, `setActive(${value}):`);
       }
@@ -260,7 +292,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const swingValue = enabled ? this.obj.swingConfig.setMultiplier : 0;
         args.push('set', `D0320F=${swingValue}`, '-I');
         this.obj.setSwingMode(enabled);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setSwingMode(${value}):`);
@@ -282,7 +314,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03105=${value}`,'-I');
         this.obj.setLightStatus(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setLight(${value}):`);
@@ -304,7 +336,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03130=${(value as number > 0)?100:0}`,'-I');
         this.obj.setBeepStatus(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setBeep(${value}):`);
@@ -326,7 +358,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03180=${value}`,'-I');
         this.obj.setAutoPlusAIStatus(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setAutoPlusAI(${value}):`);
@@ -371,7 +403,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D0310E=${value}`,'-I');
         this.obj.setTargetTemperature(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setTargetTemperature(${value}):`);
@@ -394,7 +426,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D0310C=${value}`,'-I');
         this.obj.setMode(value);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
       } catch (error) {
         this.handleError(error, `setMode(${value}):`);
       }
@@ -449,6 +481,38 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
 
     } else {
       this.platform.log.error(`setTargetHeatingCoolingState(${value}): No service or object`, this.accessory.displayName);
+    }
+  }
+
+  /** A timer switch: on sets that duration (replacing any other), off cancels it if it is the one running */
+  async setTimerSwitch(hours: number, value: CharacteristicValue) {
+    if (!this.obj) {
+      this.platform.log.error(`setTimerSwitch(${hours}, ${value}): No object`, this.accessory.displayName);
+      return;
+    }
+    // The Home app repeats the same write many times while a switch is dragged, so only a change is sent.
+    // This also ignores turning off a switch that is not the one running
+    const previous = this.obj.getTimerHours();
+    if (Boolean(value) === (previous === hours)) {
+      return;
+    }
+    const wanted = value ? hours : 0;
+    this.platform.log.info(`setTimer(${wanted})`, this.accessory.displayName);
+
+    try {
+      const args = [...this.args];
+      args.push('set', `D03110=${timerValue(wanted)}`, '-I');
+      this.obj.setTimerHours(wanted);
+      // Turn the other timer switches off right away
+      this.refreshCharacteristics();
+      await this.sendCommand(args, 10);
+    } catch (error) {
+      // Put the switches back, so that tapping again sends the command again
+      if (this.obj.getTimerHours() === wanted) {
+        this.obj.setTimerHours(previous);
+        this.refreshCharacteristics();
+      }
+      this.handleError(error, `setTimer(${wanted}):`);
     }
   }
 
@@ -521,6 +585,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
 
     if (this.autoPlusAIService) {
       this.autoPlusAIService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
+    }
+
+    for (const [hours, service] of this.timerServices) {
+      service.updateCharacteristic(this.platform.Characteristic.On, this.obj.getTimerHours() === hours);
     }
   }
 
