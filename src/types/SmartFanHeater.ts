@@ -254,7 +254,8 @@ export class SmartFanHeater {
   }
   
   getLightStatus() : boolean {
-    return this.LightBulb;
+    // The device reports 100 when the backlight is on, which HomeKit would read as off
+    return Number(this.LightBulb) > 0;
   }
   
   setLightStatus(value: number) {

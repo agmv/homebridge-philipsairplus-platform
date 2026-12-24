@@ -3,6 +3,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/homebridge-philipsairplus-platform"><img src="https://img.shields.io/npm/v/homebridge-philipsairplus-platform.svg?style=flat-square" alt="npm version"></a>
   <a href="https://www.npmjs.com/package/homebridge-philipsairplus-platform"><img src="https://img.shields.io/npm/dt/homebridge-philipsairplus-platform.svg?style=flat-square" alt="npm downloads"></a>
+  <a href="https://github.com/homebridge/homebridge/wiki/Verified-Plugins"><img src="https://img.shields.io/badge/homebridge-verified-blueviolet?color=%23491F59&style=flat-square&logoColor=%23FFFFFF&logo=homebridge" alt="verified by homebridge"></a>
 </p>
 
 <p align="center">A Homebridge plugin for Philips Air+ Smart Tower Heaters.</p>
