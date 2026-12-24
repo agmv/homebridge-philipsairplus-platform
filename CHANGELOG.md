@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Give up on a command that gets no answer after 10 seconds instead of 60, and try it once more, so it does not hold up the commands behind it
 - Optional sleep timer of 1 to 12 hours (`enableTimer`, off by default), shown as a fan named Timer whose speed is the number of hours
 - Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status. Before, HomeKit could show an old state for days until Homebridge was restarted
 - Fix on, off, on tapped while the first "on" was still running ending with the device off

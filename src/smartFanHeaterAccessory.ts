@@ -16,6 +16,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private beepService: Service | undefined;
   private autoPlusAIService: Service | undefined;
   private timerService: Service | undefined;
+  // The slider reports every position it passes, so the value is sent once it has stopped moving
+  private static readonly TIMER_SETTLE_MS = 700;
+  private requestedTimerHours: number | undefined;
+  private timerDelay: NodeJS.Timeout | undefined;
   private obj?: SmartFanHeater = undefined;
 
   // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
@@ -256,7 +260,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03102=${value}`,'-I');
         this.obj.setActive(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
       } catch (error) {
         this.handleError(error, `setActive(${value}):`);
       }
@@ -279,7 +283,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const swingValue = enabled ? this.obj.swingConfig.setMultiplier : 0;
         args.push('set', `D0320F=${swingValue}`, '-I');
         this.obj.setSwingMode(enabled);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setSwingMode(${value}):`);
@@ -301,7 +305,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03105=${value}`,'-I');
         this.obj.setLightStatus(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setLight(${value}):`);
@@ -323,7 +327,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03130=${(value as number > 0)?100:0}`,'-I');
         this.obj.setBeepStatus(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setBeep(${value}):`);
@@ -345,7 +349,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D03180=${value}`,'-I');
         this.obj.setAutoPlusAIStatus(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setAutoPlusAI(${value}):`);
@@ -390,7 +394,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D0310E=${value}`,'-I');
         this.obj.setTargetTemperature(value as number);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setTargetTemperature(${value}):`);
@@ -413,7 +417,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         const args = [...this.args];
         args.push('set', `D0310C=${value}`,'-I');
         this.obj.setMode(value);
-        await this.sendCommand(args, 60);
+        await this.sendCommand(args, 10);
       } catch (error) {
         this.handleError(error, `setMode(${value}):`);
       }
@@ -471,35 +475,46 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
   }
 
-  /** The timer slider's on/off: off cancels the timer; on starts 1 hour unless the slider set a time */
-  async setTimerOn(value: CharacteristicValue) {
-    if (!this.obj) {
-      this.platform.log.error(`setTimerOn(${value}): No object`, this.accessory.displayName);
-      return;
-    }
+  /**
+   * The timer slider's on/off: off cancels the timer; on starts 1 hour, unless the slider sets a time.
+   * These handlers answer HomeKit at once and send the command afterwards.
+   */
+  setTimerOn(value: CharacteristicValue) {
     if (!value) {
-      await this.setTimerHours(0);
-    } else if (this.obj.getTimerHours() === 0) {
-      await this.setTimerHours(1);
+      this.requestTimer(0);
+    } else if ((this.requestedTimerHours ?? this.obj?.getTimerHours()) === 0) {
+      this.requestTimer(1);
     }
   }
 
-  async setTimerHours(value: CharacteristicValue) {
-    if (this.timerService && this.obj) {
-      const hours = Math.min(Math.max(Math.round(value as number), 0), MAX_TIMER_HOURS);
-      this.platform.log.info(`setTimerHours(${hours})`, this.accessory.displayName);
+  setTimerHours(value: CharacteristicValue) {
+    this.requestTimer(Math.min(Math.max(Math.round(value as number), 0), MAX_TIMER_HOURS));
+  }
 
-      try {
-        const args = [...this.args];
-        args.push('set', `D03110=${timerValue(hours)}`, '-I');
-        this.obj.setTimerHours(hours);
-        await this.sendCommand(args, 60);
-        this.refreshCharacteristics();
-      } catch (error) {
-        this.handleError(error, `setTimerHours(${value}):`);
-      }
-    } else {
-      this.platform.log.error(`setTimerHours(${value}): No service or object`, this.accessory.displayName);
+  private requestTimer(hours: number) {
+    if (!this.obj) {
+      this.platform.log.error(`requestTimer(${hours}): No object`, this.accessory.displayName);
+      return;
+    }
+    this.requestedTimerHours = hours;
+    clearTimeout(this.timerDelay);
+    this.timerDelay = setTimeout(() => this.sendTimer(hours), SmartFanHeaterAccessory.TIMER_SETTLE_MS);
+  }
+
+  private async sendTimer(hours: number) {
+    this.platform.log.info(`setTimerHours(${hours})`, this.accessory.displayName);
+    try {
+      const args = [...this.args];
+      args.push('set', `D03110=${timerValue(hours)}`, '-I');
+      this.obj!.setTimerHours(hours);
+      await this.sendCommand(args, 10);
+    } catch (error) {
+      this.handleError(error, `setTimerHours(${hours}):`);
+    }
+    // Keep showing the requested value until it is sent, unless a newer one is on its way
+    if (this.requestedTimerHours === hours) {
+      this.requestedTimerHours = undefined;
+      this.refreshCharacteristics();
     }
   }
 
@@ -575,8 +590,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
 
     if (this.timerService) {
-      this.timerService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getTimerHours() > 0);
-      this.timerService.updateCharacteristic(this.platform.Characteristic.RotationSpeed, this.obj.getTimerHours());
+      // A status that arrives before the command does must not move the slider back
+      const hours = this.requestedTimerHours ?? this.obj.getTimerHours();
+      this.timerService.updateCharacteristic(this.platform.Characteristic.On, hours > 0);
+      this.timerService.updateCharacteristic(this.platform.Characteristic.RotationSpeed, hours);
     }
   }
 

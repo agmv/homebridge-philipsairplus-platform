@@ -14,6 +14,7 @@ interface QueuedCommand {
   // What this command sets, for logs (e.g. "D03102=1")
   label: string;
   queuedAt: number;
+  retried?: boolean;
   waiters: Array<{ resolve: () => void; reject: (error: Error) => void }>;
 }
 
@@ -151,7 +152,13 @@ export abstract class AirControlHandler {
       const took = ((Date.now() - startedAt) / 1000).toFixed(1);
       const queued = waited >= 1 ? ` (waited ${waited.toFixed(1)}s in the queue)` : '';
       this.runningCommand = undefined;
-      if (err) {
+      // A lost reply makes the tool wait until it is stopped. Setting a value twice does no harm, so try once more,
+      // unless a newer value for the same setting is already waiting
+      if (err?.killed && !cmd.retried && !this.commandQueue.some((c) => c.key === cmd.key)) {
+        this.platform.log.warn(`No answer to ${cmd.label} after ${took}s, trying again`, this.accessory.displayName);
+        cmd.retried = true;
+        this.commandQueue.unshift(cmd);
+      } else if (err) {
         this.platform.log.error('CMD error:', stderr.toString(), this.accessory.displayName);
         this.platform.log.error(`Command ${cmd.label} failed after ${took}s${queued}`, this.accessory.displayName);
         cmd.waiters.forEach((w) => w.reject(err));
