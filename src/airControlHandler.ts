@@ -47,6 +47,8 @@ export abstract class AirControlHandler {
   private firstDataLogged: boolean = false;
   private lastDataAt: number = 0;
   private replyTimer: NodeJS.Timeout | undefined;
+  // The last status the device sent, to tell whether a command changes anything
+  private lastStatus: Record<string, unknown> = {};
   private silenceTimer: NodeJS.Timeout | undefined;
   // Commands for a device run one at a time (see sendCommand)
   private commandQueue: QueuedCommand[] = [];
@@ -145,6 +147,7 @@ export abstract class AirControlHandler {
     }
     this.runningCommand = cmd;
     const startedAt = Date.now();
+    const changesState = this.changesState(cmd.args);
     const waited = (startedAt - cmd.queuedAt) / 1000;
     const [command, ...commandArgs] = cmd.args;
     // execFile does not use a shell, so config values cannot be interpreted as shell syntax
@@ -172,11 +175,26 @@ export abstract class AirControlHandler {
           this.onCmdData(stdout);
         }
         cmd.waiters.forEach((w) => w.resolve());
-        if (cmd.key) {
+        if (cmd.key && changesState) {
           this.expectStatusSince(startedAt);
         }
       }
       this.runNextCommand();
+    });
+  }
+
+  /**
+   * A device only reports a change, so silence after setting what it already has is normal
+   */
+  private changesState(args: string[]) {
+    return args.slice(args.indexOf('set') + 1).filter((a) => /^\w+=/.test(a)).some((assignment) => {
+      const [key, value] = assignment.split('=');
+      const current = this.lastStatus[key];
+      // Backlight and oscillation are reported with other numbers than the ones sent; only on or off compares
+      if (current !== undefined && (key === 'D03105' || key === 'D0320F')) {
+        return (Number(current) !== 0) !== (Number(value) !== 0);
+      }
+      return current === undefined || Number(current) !== Number(value);
     });
   }
 
@@ -256,6 +274,11 @@ export abstract class AirControlHandler {
 
           if (line) {
             this.lastDataAt = Date.now();
+            try {
+              this.lastStatus = JSON.parse(line);
+            } catch {
+              // Not a status; onPollData reports it
+            }
             clearTimeout(this.replyTimer);
             this.replyTimer = undefined;
             this.watchForSilence();

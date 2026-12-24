@@ -490,7 +490,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.error(`setTimerSwitch(${hours}, ${value}): No object`, this.accessory.displayName);
       return;
     }
-    if (!value && this.obj.getTimerHours() !== hours) {
+    // The Home app repeats the same write many times while a switch is dragged, so only a change is sent.
+    // This also ignores turning off a switch that is not the one running
+    const previous = this.obj.getTimerHours();
+    if (Boolean(value) === (previous === hours)) {
       return;
     }
     const wanted = value ? hours : 0;
@@ -504,6 +507,11 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.refreshCharacteristics();
       await this.sendCommand(args, 10);
     } catch (error) {
+      // Put the switches back, so that tapping again sends the command again
+      if (this.obj.getTimerHours() === wanted) {
+        this.obj.setTimerHours(previous);
+        this.refreshCharacteristics();
+      }
       this.handleError(error, `setTimer(${wanted}):`);
     }
   }
