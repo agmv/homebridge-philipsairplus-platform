@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status. Before, HomeKit could show an old state for days until Homebridge was restarted
+- Fix on, off, on tapped while the first "on" was still running ending with the device off
 
 ## [2.1.9] - 2026-12-20
 - Add the `supports-hap` keyword to `package.json`, as the Homebridge verification checks require
