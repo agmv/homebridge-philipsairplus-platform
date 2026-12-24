@@ -123,7 +123,7 @@ phipsair -H <ip-address> status -J
 | - enableBeep       | Enable beep control switch                                   | `true`                     | No       |
 | - enableOscillation | Enable oscillation (swing) switch                           | `true`                     | No       |
 | - enableAutoPlus   | Enable Auto Plus switch                                      | `true`                     | No       |
-| - timerHours       | Sleep timer switches to add, for example `[1, 2]` (1 to 12)  | `[]`                       | No       |
+| - timerHours       | Sleep timer switches to add, in hours, for example `"1, 2"`  | `""`                       | No       |
 
 ## HomeKit Controls
 

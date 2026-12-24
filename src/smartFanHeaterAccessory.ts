@@ -44,10 +44,14 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     this.enableBeep = device.enableBeep ?? true;
     this.enableOscillation = device.enableOscillation ?? true;
     this.enableAutoPlus = device.enableAutoPlus ?? true;
-    const chosen: unknown[] = Array.isArray(device.timerHours) ? device.timerHours : [];
-    this.timerHours = [...new Set(chosen.map(Number))]
-      .filter((hours) => Number.isInteger(hours) && hours >= 1 && hours <= MAX_TIMER_HOURS)
-      .sort((x, y) => x - y);
+    // Typed in the settings as "1, 2"; a list written by hand in config.json works too
+    const chosen = String(device.timerHours ?? '').split(/[\s,;]+/).filter(Boolean).map(Number);
+    const valid = (hours: number) => Number.isInteger(hours) && hours >= 1 && hours <= MAX_TIMER_HOURS;
+    if (!chosen.every(valid)) {
+      this.platform.log.warn(`timerHours "${device.timerHours}": only whole hours from 1 to ${MAX_TIMER_HOURS} are used`,
+        accessory.displayName);
+    }
+    this.timerHours = [...new Set(chosen.filter(valid))].sort((x, y) => x - y);
     // "auto" means auto-detect, so we don't set an override
     this.deviceModelOverride = (device.model && device.model !== 'auto') ? device.model as DeviceModel : undefined;
 

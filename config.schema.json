@@ -123,14 +123,10 @@
               }
             },
             "timerHours": {
-              "title": "Sleep Timer Switches",
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "type": "integer",
-                "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-              },
-              "description": "Add a switch for each number of hours ticked, for example \"Timer 2h\". None ticked means no timer switches.",
+              "title": "Sleep Timer Switches (hours)",
+              "type": "string",
+              "placeholder": "1, 2",
+              "description": "Hours from 1 to 12, separated by commas. Each adds a switch, for example \"Timer 2h\". Leave empty for none.",
               "condition": {
                 "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
               }
@@ -171,10 +167,7 @@
             "devices[].enableBeep",
             "devices[].enableOscillation",
             "devices[].enableAutoPlus",
-            {
-              "key": "devices[].timerHours",
-              "type": "checkboxes"
-            }
+            "devices[].timerHours"
           ]
         }
       ]
