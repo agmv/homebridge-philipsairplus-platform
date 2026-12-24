@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Show the backlight as on in HomeKit when it is on. The device reports 100, which HomeKit read as off
 
 ## [2.1.9] - 2026-12-20
 - Add the `supports-hap` keyword to `package.json`, as the Homebridge verification checks require
