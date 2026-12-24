@@ -122,11 +122,15 @@
                 "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
               }
             },
-            "enableTimer": {
-              "title": "Enable Timer Slider",
-              "type": "boolean",
-              "default": false,
-              "description": "Add a sleep timer, shown as a fan named Timer whose speed (0 to 12) is the number of hours.",
+            "timerHours": {
+              "title": "Sleep Timer Switches",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+              },
+              "description": "Add a switch for each number of hours ticked, for example \"Timer 2h\". None ticked means no timer switches.",
               "condition": {
                 "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
               }
@@ -167,7 +171,10 @@
             "devices[].enableBeep",
             "devices[].enableOscillation",
             "devices[].enableAutoPlus",
-            "devices[].enableTimer"
+            {
+              "key": "devices[].timerHours",
+              "type": "checkboxes"
+            }
           ]
         }
       ]

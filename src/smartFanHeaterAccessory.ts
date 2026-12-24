@@ -15,11 +15,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private lightService: Service | undefined;
   private beepService: Service | undefined;
   private autoPlusAIService: Service | undefined;
-  private timerService: Service | undefined;
-  // The slider reports every position it passes, so the value is sent once it has stopped moving
-  private static readonly TIMER_SETTLE_MS = 700;
-  private requestedTimerHours: number | undefined;
-  private timerDelay: NodeJS.Timeout | undefined;
+  // One switch per duration chosen in the settings, keyed by its hours
+  private timerServices = new Map<number, Service>();
   private obj?: SmartFanHeater = undefined;
 
   // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
@@ -32,7 +29,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private enableBeep: boolean;
   private enableOscillation: boolean;
   private enableAutoPlus: boolean;
-  private enableTimer: boolean;
+  private timerHours: number[];
   private deviceModelOverride?: DeviceModel;
 
   constructor(
@@ -47,7 +44,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     this.enableBeep = device.enableBeep ?? true;
     this.enableOscillation = device.enableOscillation ?? true;
     this.enableAutoPlus = device.enableAutoPlus ?? true;
-    this.enableTimer = device.enableTimer ?? false;
+    const chosen: unknown[] = Array.isArray(device.timerHours) ? device.timerHours : [];
+    this.timerHours = [...new Set(chosen.map(Number))]
+      .filter((hours) => Number.isInteger(hours) && hours >= 1 && hours <= MAX_TIMER_HOURS)
+      .sort((x, y) => x - y);
     // "auto" means auto-detect, so we don't set an override
     this.deviceModelOverride = (device.model && device.model !== 'auto') ? device.model as DeviceModel : undefined;
 
@@ -186,20 +186,25 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       }
     }
 
-    // Sleep timer. HomeKit has no timer for a thermostat, so a fan's speed slider stands in: 0 to 12 is the hours
-    const existingTimerService = this.accessory.getService('Timer');
-    if (this.enableTimer) {
-      this.timerService = existingTimerService ||
-        this.accessory.addService(this.platform.Service.Fan, 'Timer', 'TIMER');
-
-      this.timerService.getCharacteristic(this.platform.Characteristic.On)
-        .onSet(this.setTimerOn.bind(this));
-      this.timerService.getCharacteristic(this.platform.Characteristic.RotationSpeed)
-        .setProps({ minValue: 0, maxValue: MAX_TIMER_HOURS, minStep: 1 })
-        .onSet(this.setTimerHours.bind(this));
-    } else if (existingTimerService) {
-      this.platform.log.info('Removing Timer service (disabled in config)', this.accessory.displayName);
-      this.accessory.removeService(existingTimerService);
+    // Sleep timer. HomeKit has no timer for a thermostat, so there is a switch for each chosen duration
+    for (const service of [...this.accessory.services]) {
+      if (service.subtype?.startsWith('TIMER') && !this.timerHours.some((hours) => service.subtype === `TIMER_${hours}`)) {
+        this.platform.log.info(`Removing ${service.displayName} service (not chosen in config)`, this.accessory.displayName);
+        this.accessory.removeService(service);
+      }
+    }
+    for (const hours of this.timerHours) {
+      const name = `Timer ${hours}h`;
+      let service = this.accessory.getServiceById(this.platform.Service.Switch, `TIMER_${hours}`);
+      if (!service) {
+        service = this.accessory.addService(this.platform.Service.Switch, name, `TIMER_${hours}`);
+        // Without this the Home app calls it "Switch". Set only once, so a new name given in the app is kept
+        service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
+        service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
+      }
+      service.getCharacteristic(this.platform.Characteristic.On)
+        .onSet((value) => this.setTimerSwitch(hours, value));
+      this.timerServices.set(hours, service);
     }
 
     this.restoreLastStatus();
@@ -475,46 +480,27 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
   }
 
-  /**
-   * The timer slider's on/off: off cancels the timer; on starts 1 hour, unless the slider sets a time.
-   * These handlers answer HomeKit at once and send the command afterwards.
-   */
-  setTimerOn(value: CharacteristicValue) {
-    if (!value) {
-      this.requestTimer(0);
-    } else if ((this.requestedTimerHours ?? this.obj?.getTimerHours()) === 0) {
-      this.requestTimer(1);
-    }
-  }
-
-  setTimerHours(value: CharacteristicValue) {
-    this.requestTimer(Math.min(Math.max(Math.round(value as number), 0), MAX_TIMER_HOURS));
-  }
-
-  private requestTimer(hours: number) {
+  /** A timer switch: on sets that duration (replacing any other), off cancels it if it is the one running */
+  async setTimerSwitch(hours: number, value: CharacteristicValue) {
     if (!this.obj) {
-      this.platform.log.error(`requestTimer(${hours}): No object`, this.accessory.displayName);
+      this.platform.log.error(`setTimerSwitch(${hours}, ${value}): No object`, this.accessory.displayName);
       return;
     }
-    this.requestedTimerHours = hours;
-    clearTimeout(this.timerDelay);
-    this.timerDelay = setTimeout(() => this.sendTimer(hours), SmartFanHeaterAccessory.TIMER_SETTLE_MS);
-  }
+    if (!value && this.obj.getTimerHours() !== hours) {
+      return;
+    }
+    const wanted = value ? hours : 0;
+    this.platform.log.info(`setTimer(${wanted})`, this.accessory.displayName);
 
-  private async sendTimer(hours: number) {
-    this.platform.log.info(`setTimerHours(${hours})`, this.accessory.displayName);
     try {
       const args = [...this.args];
-      args.push('set', `D03110=${timerValue(hours)}`, '-I');
-      this.obj!.setTimerHours(hours);
+      args.push('set', `D03110=${timerValue(wanted)}`, '-I');
+      this.obj.setTimerHours(wanted);
+      // Turn the other timer switches off right away
+      this.refreshCharacteristics();
       await this.sendCommand(args, 10);
     } catch (error) {
-      this.handleError(error, `setTimerHours(${hours}):`);
-    }
-    // Keep showing the requested value until it is sent, unless a newer one is on its way
-    if (this.requestedTimerHours === hours) {
-      this.requestedTimerHours = undefined;
-      this.refreshCharacteristics();
+      this.handleError(error, `setTimer(${wanted}):`);
     }
   }
 
@@ -589,11 +575,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.autoPlusAIService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
     }
 
-    if (this.timerService) {
-      // A status that arrives before the command does must not move the slider back
-      const hours = this.requestedTimerHours ?? this.obj.getTimerHours();
-      this.timerService.updateCharacteristic(this.platform.Characteristic.On, hours > 0);
-      this.timerService.updateCharacteristic(this.platform.Characteristic.RotationSpeed, hours);
+    for (const [hours, service] of this.timerServices) {
+      service.updateCharacteristic(this.platform.Characteristic.On, this.obj.getTimerHours() === hours);
     }
   }
 
