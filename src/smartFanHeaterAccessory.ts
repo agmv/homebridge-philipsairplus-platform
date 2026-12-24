@@ -218,7 +218,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       }
     });
 
-    this.longPoll();
+    this.startObserving();
   
   }
 
@@ -266,10 +266,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setActive(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03102=${value}`,'-I');
         this.obj.setActive(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03102: Number(value) });
       } catch (error) {
         this.handleError(error, `setActive(${value}):`);
       }
@@ -287,12 +285,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setSwingMode(${value})`, this.accessory.displayName);
 
       try {
-        const args = [...this.args];
         const enabled = value as boolean;
         const swingValue = enabled ? this.obj.swingConfig.setMultiplier : 0;
-        args.push('set', `D0320F=${swingValue}`, '-I');
         this.obj.setSwingMode(enabled);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D0320F: swingValue });
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setSwingMode(${value}):`);
@@ -311,10 +307,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setLight(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03105=${value}`,'-I');
         this.obj.setLightStatus(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03105: Number(value) });
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setLight(${value}):`);
@@ -333,10 +327,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setBeep(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03130=${(value as number > 0)?100:0}`,'-I');
         this.obj.setBeepStatus(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03130: (value as number) > 0 ? 100 : 0 });
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setBeep(${value}):`);
@@ -355,10 +347,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setAutoPlusAI(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03180=${value}`,'-I');
         this.obj.setAutoPlusAIStatus(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03180: Number(value) });
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setAutoPlusAI(${value}):`);
@@ -400,10 +390,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setTargetTemperature(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D0310E=${value}`,'-I');
         this.obj.setTargetTemperature(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D0310E: Number(value) });
         this.refreshCharacteristics();
       } catch (error) {
         this.handleError(error, `setTargetTemperature(${value}):`);
@@ -423,10 +411,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setMode(${value})`, this.accessory.displayName);
       
       try {
-        const args = [...this.args];
-        args.push('set', `D0310C=${value}`,'-I');
         this.obj.setMode(value);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D0310C: Number(value) });
       } catch (error) {
         this.handleError(error, `setMode(${value}):`);
       }
@@ -500,12 +486,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     this.platform.log.info(`setTimer(${wanted})`, this.accessory.displayName);
 
     try {
-      const args = [...this.args];
-      args.push('set', `D03110=${timerValue(wanted)}`, '-I');
       this.obj.setTimerHours(wanted);
       // Turn the other timer switches off right away
       this.refreshCharacteristics();
-      await this.sendCommand(args, 10);
+      await this.sendCommand({ D03110: timerValue(wanted) });
     } catch (error) {
       // Put the switches back, so that tapping again sends the command again
       if (this.obj.getTimerHours() === wanted) {
@@ -513,16 +497,6 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         this.refreshCharacteristics();
       }
       this.handleError(error, `setTimer(${wanted}):`);
-    }
-  }
-
-  async onCmdData(data: string) {
-    data = data.toString().replace(/\n$/, '');
-    this.platform.log.debug('onCmdData:', data, this.accessory.displayName);
-    if (data !== '') {
-      this.platform.log.error('OnCmdData()', data, this.accessory.displayName);
-    } else {
-      this.platform.log.success('OnCmdData()', this.accessory.displayName);
     }
   }
 

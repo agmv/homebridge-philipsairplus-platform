@@ -3,9 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
-- Give up on a command that gets no answer after 10 seconds instead of 60, and try it once more, so it does not hold up the commands behind it
+- The plugin now talks to the heater itself. Python and `phipsair` are no longer needed
+- Auto-detection of the deviceId takes a second or two instead of up to several minutes
+- A command that gets no answer is sent again and given up on after about 10 seconds instead of 60, so it does not hold up the commands behind it
 - Optional sleep timer switches: type the durations (1 to 12 hours) in `timerHours`; none by default
-- Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status (a command that changes nothing does not count). Before, HomeKit could show an old state for days until Homebridge was restarted
+- Reconnect to a device that stops sending its status: 5 seconds after a command that gets no status back, and after 5 minutes without any status (a command that changes nothing does not count). Before, HomeKit could show an old state for days until Homebridge was restarted
 - Fix on, off, on tapped while the first "on" was still running ending with the device off
 - Show the backlight as on in HomeKit when it is on. The device reports 100, which HomeKit read as off
 

@@ -222,8 +222,7 @@ test('an unexpected confirmable message is reset', async () => {
   }
 });
 
-test('commands are refused before connecting and after closing', async () => {
-  await assert.rejects(new PhilipsCoapClient('127.0.0.1').setValues({ D03102: 1 }), /Not connected/);
+test('commands are refused after closing', async () => {
   const { client, close } = await controlDevice(() => 'success');
   close();
   await assert.rejects(client.setValues({ D03102: 1 }), /Not connected/);

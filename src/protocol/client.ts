@@ -24,6 +24,10 @@ export class PhilipsCoapClient {
   private messageId = randomInt(0x10000);
   private readonly handlers = new Map<string, (message: CoapMessage) => void>();
   private onError: (error: Error) => void = () => {};
+  private onStatus: ((status: DeviceStatus) => void) | undefined;
+  private observeToken = '';
+  // Set by close(), after which nothing opens the connection again
+  private closed = false;
   // Counts up with each command; the device gives the starting value when syncing
   private key = '';
   // Commands go one at a time, so each uses the key after the one before
@@ -33,18 +37,52 @@ export class PhilipsCoapClient {
 
   /** Open the socket and sync with the device. Returns the key the device expects commands to count from. */
   async connect(): Promise<string> {
+    this.closed = false;
+    this.disconnect();
     const socket = createSocket('udp4');
     this.socket = socket;
     socket.on('message', (data) => this.receive(data));
     socket.on('error', (error) => this.onError(error));
-    await new Promise<void>((resolve, reject) => {
-      socket.once('error', reject);
-      socket.connect(this.options.port ?? 5683, this.host, () => {
-        socket.off('error', reject);
-        resolve();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once('error', reject);
+        socket.connect(this.options.port ?? 5683, this.host, () => {
+          socket.off('error', reject);
+          resolve();
+        });
       });
+      const key = await this.sync();
+      this.register();
+      return key;
+    } catch (error) {
+      if (this.socket === socket) {
+        this.disconnect();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Open a new connection and observe again. A device that restarted has forgotten who was observing it, and it
+   * only reports to the latest one to ask. Waits for commands already on their way.
+   */
+  reconnect(): Promise<void> {
+    return this.queue(async () => {
+      if (!this.closed) {
+        await this.connect();
+      }
     });
-    return this.sync();
+  }
+
+  /** The device's id, name and model. It answers this at once, unlike a first status. */
+  async getInfo(): Promise<Record<string, string>> {
+    for (let attempt = 1; attempt <= (this.options.commandAttempts ?? 5); attempt++) {
+      const reply = await this.exchange(CoapCode.GET, '/sys/dev/info');
+      if (reply !== undefined) {
+        return JSON.parse(reply);
+      }
+    }
+    throw new Error(`No answer to the info request from ${this.host}`);
   }
 
   /**
@@ -52,22 +90,36 @@ export class PhilipsCoapClient {
    * refused or not answered is sent again after a new sync; setting a value twice does no harm.
    */
   setValues(values: CommandValues): Promise<void> {
-    const result = this.commands.then(() => this.command(values));
+    return this.queue(() => this.command(values));
+  }
+
+  /**
+   * Call onStatus each time the device reports its state, over this connection and any later one. A new
+   * connection may get nothing until something changes. Problems are passed to onError.
+   */
+  observeStatus(onStatus: (status: DeviceStatus) => void, onError: (error: Error) => void) {
+    this.onStatus = onStatus;
+    this.onError = onError;
+    this.register();
+  }
+
+  private queue(task: () => Promise<void>): Promise<void> {
+    const result = this.commands.then(task);
     this.commands = result.catch(() => {});
     return result;
   }
 
-  /**
-   * Call onStatus with the current state and again each time the device reports a change. The first state
-   * can take minutes from an idle device. Problems are passed to onError; neither callback ends the observation.
-   */
-  observeStatus(onStatus: (status: DeviceStatus) => void, onError: (error: Error) => void) {
-    this.onError = onError;
-    this.request(CoapCode.GET, '/sys/dev/status', { observe: true }, (message) => {
+  private register() {
+    const onStatus = this.onStatus;
+    if (!this.socket || !onStatus) {
+      return;
+    }
+    this.handlers.delete(this.observeToken);
+    this.observeToken = this.request(CoapCode.GET, '/sys/dev/status', { observe: true }, (message) => {
       try {
         onStatus(JSON.parse(decrypt(message.payload.toString())).state.reported);
       } catch (error) {
-        onError(error as Error);
+        this.onError(error as Error);
       }
     });
   }
@@ -76,8 +128,11 @@ export class PhilipsCoapClient {
     const attempts = this.options.commandAttempts ?? 5;
     const payload = JSON.stringify({ state: { desired: { CommandType: 'app', DeviceId: '', EnduserId: '', ...values } } });
     for (let attempt = 1; ; attempt++) {
-      if (!this.socket) {
+      if (this.closed) {
         throw new Error('Not connected');
+      }
+      if (!this.socket) {
+        await this.connect();
       }
       this.key = nextKey(this.key);
       if (await this.control(encrypt(payload, this.key))) {
@@ -91,26 +146,37 @@ export class PhilipsCoapClient {
   }
 
   /** Send an encrypted command once. False if the device refuses it or does not answer in time. */
-  private control(encrypted: string): Promise<boolean> {
+  private async control(encrypted: string): Promise<boolean> {
+    const reply = await this.exchange(CoapCode.POST, '/sys/dev/control', Buffer.from(encrypted));
+    try {
+      return reply !== undefined && JSON.parse(reply).status === 'success';
+    } catch {
+      return false;
+    }
+  }
+
+  /** One request and its answer, or undefined if none arrives in time */
+  private exchange(code: number, path: string, payload?: Buffer): Promise<string | undefined> {
     return new Promise((resolve) => {
       let token = '';
       const timer = setTimeout(() => {
         this.handlers.delete(token);
-        resolve(false);
+        resolve(undefined);
       }, this.options.commandTimeoutMs ?? 3000);
-      token = this.request(CoapCode.POST, '/sys/dev/control', { payload: Buffer.from(encrypted) }, (message) => {
+      token = this.request(code, path, { payload }, (message) => {
         clearTimeout(timer);
         this.handlers.delete(token);
-        try {
-          resolve(JSON.parse(message.payload.toString()).status === 'success');
-        } catch {
-          resolve(false);
-        }
+        resolve(message.payload.toString());
       });
     });
   }
 
   close() {
+    this.closed = true;
+    this.disconnect();
+  }
+
+  private disconnect() {
     this.handlers.clear();
     this.socket?.close();
     this.socket = undefined;
