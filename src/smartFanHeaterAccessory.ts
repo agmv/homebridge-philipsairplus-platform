@@ -2,7 +2,7 @@ import { PlatformAccessory, Service, type CharacteristicValue } from 'homebridge
 
 import { PhilipsAirPlusPlatform } from './platform.js';
 import { AirControlHandler } from './airControlHandler.js';
-import { DeviceModel, Mode, SmartFanHeater } from './types/SmartFanHeater.js';
+import { DeviceModel, Mode, SmartFanHeater, MAX_TIMER_HOURS, timerValue } from './types/SmartFanHeater.js';
 
 /**
  * Platform Accessory
@@ -15,6 +15,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private lightService: Service | undefined;
   private beepService: Service | undefined;
   private autoPlusAIService: Service | undefined;
+  private timerService: Service | undefined;
   private obj?: SmartFanHeater = undefined;
 
   // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
@@ -27,6 +28,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private enableBeep: boolean;
   private enableOscillation: boolean;
   private enableAutoPlus: boolean;
+  private enableTimer: boolean;
   private deviceModelOverride?: DeviceModel;
 
   constructor(
@@ -41,6 +43,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     this.enableBeep = device.enableBeep ?? true;
     this.enableOscillation = device.enableOscillation ?? true;
     this.enableAutoPlus = device.enableAutoPlus ?? true;
+    this.enableTimer = device.enableTimer ?? false;
     // "auto" means auto-detect, so we don't set an override
     this.deviceModelOverride = (device.model && device.model !== 'auto') ? device.model as DeviceModel : undefined;
 
@@ -177,6 +180,22 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         this.platform.log.info('Removing Auto Plus service (disabled in config)', this.accessory.displayName);
         this.accessory.removeService(existingAutoPlusService);
       }
+    }
+
+    // Sleep timer. HomeKit has no timer for a thermostat, so a fan's speed slider stands in: 0 to 12 is the hours
+    const existingTimerService = this.accessory.getService('Timer');
+    if (this.enableTimer) {
+      this.timerService = existingTimerService ||
+        this.accessory.addService(this.platform.Service.Fan, 'Timer', 'TIMER');
+
+      this.timerService.getCharacteristic(this.platform.Characteristic.On)
+        .onSet(this.setTimerOn.bind(this));
+      this.timerService.getCharacteristic(this.platform.Characteristic.RotationSpeed)
+        .setProps({ minValue: 0, maxValue: MAX_TIMER_HOURS, minStep: 1 })
+        .onSet(this.setTimerHours.bind(this));
+    } else if (existingTimerService) {
+      this.platform.log.info('Removing Timer service (disabled in config)', this.accessory.displayName);
+      this.accessory.removeService(existingTimerService);
     }
 
     this.restoreLastStatus();
@@ -452,6 +471,38 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
   }
 
+  /** The timer slider's on/off: off cancels the timer; on starts 1 hour unless the slider set a time */
+  async setTimerOn(value: CharacteristicValue) {
+    if (!this.obj) {
+      this.platform.log.error(`setTimerOn(${value}): No object`, this.accessory.displayName);
+      return;
+    }
+    if (!value) {
+      await this.setTimerHours(0);
+    } else if (this.obj.getTimerHours() === 0) {
+      await this.setTimerHours(1);
+    }
+  }
+
+  async setTimerHours(value: CharacteristicValue) {
+    if (this.timerService && this.obj) {
+      const hours = Math.min(Math.max(Math.round(value as number), 0), MAX_TIMER_HOURS);
+      this.platform.log.info(`setTimerHours(${hours})`, this.accessory.displayName);
+
+      try {
+        const args = [...this.args];
+        args.push('set', `D03110=${timerValue(hours)}`, '-I');
+        this.obj.setTimerHours(hours);
+        await this.sendCommand(args, 60);
+        this.refreshCharacteristics();
+      } catch (error) {
+        this.handleError(error, `setTimerHours(${value}):`);
+      }
+    } else {
+      this.platform.log.error(`setTimerHours(${value}): No service or object`, this.accessory.displayName);
+    }
+  }
+
   async onCmdData(data: string) {
     data = data.toString().replace(/\n$/, '');
     this.platform.log.debug('onCmdData:', data, this.accessory.displayName);
@@ -521,6 +572,11 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
 
     if (this.autoPlusAIService) {
       this.autoPlusAIService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getAutoPlusAIStatus());
+    }
+
+    if (this.timerService) {
+      this.timerService.updateCharacteristic(this.platform.Characteristic.On, this.obj.getTimerHours() > 0);
+      this.timerService.updateCharacteristic(this.platform.Characteristic.RotationSpeed, this.obj.getTimerHours());
     }
   }
 
