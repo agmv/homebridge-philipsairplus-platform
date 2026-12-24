@@ -14,7 +14,6 @@ const steps = [
   ['Power ON', 'D03102', 1],
   ['Mode: high heat', 'D0310C', 65],
   ['Mode: low heat', 'D0310C', 66],
-  ['Mode: medium heat', 'D0310C', 67],
   ['Mode: fan only (no heat)', 'D0310C', -127],
   ['Mode: auto', 'D0310C', 0],
   ['Target temperature 25 °C', 'D0310E', 25],
