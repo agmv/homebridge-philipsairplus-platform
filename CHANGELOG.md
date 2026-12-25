@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2.2.0] - 2026-12-25
 - The plugin now talks to the heater itself. Python and `phipsair` are no longer needed
 - Auto-detection of the deviceId takes a second or two instead of up to several minutes
 - A command that gets no answer is sent again and given up on after about 10 seconds instead of 60, so it does not hold up the commands behind it
