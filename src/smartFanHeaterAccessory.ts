@@ -12,6 +12,11 @@ import { DeviceModel, Mode, SmartFanHeater, MAX_TIMER_HOURS, timerValue, SWING_C
 const REPEAT_WINDOW_MS = 2_000;
 
 export class SmartFanHeaterAccessory extends AirControlHandler {
+  // The name of each extra control, and what was written over names a moment ago
+  private static readonly NAMES_QUIET_MS = 2_000;
+  private readonly defaultNames = new Map<Service, string>();
+  private readonly writtenNames = new Map<Service, string>();
+  private namesTimeout?: NodeJS.Timeout;
   private readonly lastWrites = new Map<string, { value: number; at: number }>();
   private thermostatService: Service | undefined;
   private swingService: Service | undefined;
@@ -87,15 +92,56 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   }
 
   /**
-   * Without a ConfiguredName the Home app calls every extra service "Switch". A name the user gave
-   * in the app is kept; only a missing or generic one is replaced.
+   * Without a ConfiguredName the Home app calls every extra service "Switch". A name given in the app is kept.
+   * The app itself also writes numbered generic names, in its own language, over ours a few seconds after
+   * pairing; restoreNames() puts ours back
    */
   private nameService(service: Service, name: string) {
     service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
-    const current = String(service.getCharacteristic(this.platform.Characteristic.ConfiguredName).value ?? '').trim();
-    if (!current || /^(switch|interruptor|light|luz|lâmpada)( \d+)?$/i.test(current)) {
+    const characteristic = service.getCharacteristic(this.platform.Characteristic.ConfiguredName);
+    if (!String(characteristic.value ?? '').trim()) {
       service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
     }
+    this.defaultNames.set(service, name);
+    characteristic.onSet((value) => this.nameWritten(service, String(value)));
+  }
+
+  /** Wait for the app to finish writing names before looking at them together */
+  private nameWritten(service: Service, name: string) {
+    this.writtenNames.set(service, name);
+    clearTimeout(this.namesTimeout);
+    this.namesTimeout = setTimeout(() => {
+      this.restoreNames(this.writtenNames);
+      this.writtenNames.clear();
+    }, SmartFanHeaterAccessory.NAMES_QUIET_MS);
+  }
+
+  /**
+   * Put our names back over generated ones. Three or more controls named alike but for a number ("Switch",
+   * "Switch 2", "Switch 3", in any language) were not named by a person, who renames one control at a time.
+   * The light is the only one of its kind, so its name goes back with them
+   */
+  private restoreNames(names: Map<Service, string>) {
+    const family = (name: string) => name.replace(/\s*\d+$/, '').trim().toLowerCase();
+    const changed = [...names].filter(([service, name]) => name !== this.defaultNames.get(service));
+    const counts = new Map<string, number>();
+    changed.forEach(([, name]) => counts.set(family(name), (counts.get(family(name)) ?? 0) + 1));
+    const generated = (name: string) => (counts.get(family(name)) ?? 0) >= 3;
+    if (!changed.some(([, name]) => generated(name))) {
+      return;
+    }
+    const restore = changed.filter(([service, name]) => generated(name) || service === this.lightService);
+    for (const [service] of restore) {
+      service.updateCharacteristic(this.platform.Characteristic.ConfiguredName, this.defaultNames.get(service)!);
+    }
+    this.platform.log.info(`Restored ${restore.length} control names replaced by generic ones`, this.accessory.displayName);
+    this.platform.api.updatePlatformAccessories([this.accessory]);
+  }
+
+  /** The same check for names saved before, when the plugin was not running to see them written */
+  private restoreSavedNames() {
+    this.restoreNames(new Map([...this.defaultNames.keys()].map((service) =>
+      [service, String(service.getCharacteristic(this.platform.Characteristic.ConfiguredName).value ?? '').trim()])));
   }
 
   /**
@@ -249,9 +295,11 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.timerServices.set(hours, service);
     }
 
+    this.restoreSavedNames();
     this.restoreLastStatus();
     this.platform.api.on('shutdown', () => {
       clearTimeout(this.settleTimeout);
+      clearTimeout(this.namesTimeout);
       if (this.accessory.context.lastStatus) {
         this.saveStatus();
       }
