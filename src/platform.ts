@@ -1,16 +1,9 @@
 import { type API, type Characteristic, type DynamicPlatformPlugin,
   type Logging, type PlatformAccessory, type PlatformConfig, type Service } from 'homebridge';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 import { SmartFanHeaterAccessory } from './smartFanHeaterAccessory.js';
-
-const execFileAsync = promisify(execFile);
-
-// An idle device can take a long time to answer a status request (up to ~35s measured, with 9-16s common),
-// so give it plenty of time before giving up.
-const STATUS_TIMEOUT_MS = 90_000;
+import { PhilipsCoapClient } from './protocol/client.js';
 
 export enum DeviceType {
   heater,
@@ -29,9 +22,6 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
   // this is used to track restored cached accessories
   public readonly accessories: Map<string, PlatformAccessory> = new Map();
   public readonly discoveredCacheUUIDs: string[] = [];
-
-  // Flag to track if phipsair is available
-  private phipsairAvailable: boolean = false;
 
   constructor(
     public readonly log: Logging,
@@ -52,15 +42,6 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
     this.api.on('didFinishLaunching', async () => {
       log.debug('Executed didFinishLaunching callback');
 
-      // Check if phipsair is installed
-      this.phipsairAvailable = await this.checkPhipsair();
-
-      if (!this.phipsairAvailable) {
-        log.error('phipsair is not installed! Please install it with: pip3 install phipsair');
-        log.error('The plugin will not work without phipsair.');
-        return;
-      }
-
       // run the method to discover / register your devices as accessories
       try {
         await this.discoverDevices();
@@ -71,62 +52,24 @@ export class PhilipsAirPlusPlatform implements DynamicPlatformPlugin {
   }
 
   /**
-   * Check if phipsair is installed and available
-   */
-  async checkPhipsair(): Promise<boolean> {
-    try {
-      await execFileAsync('which', ['phipsair']);
-      this.log.info('phipsair found');
-      return true;
-    } catch {
-      // Try with python module check as fallback
-      try {
-        await execFileAsync('python3', ['-c', 'import phipsair']);
-        this.log.info('phipsair module found');
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  }
-
-  /**
-   * Fetch device info from IP address using phipsair
+   * Ask the device at an IP address for its id and model
    */
   async fetchDeviceInfo(ipAddress: string, port: number = 5683): Promise<{ deviceId: string; model: string } | null> {
-    const startedAt = Date.now();
-    const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1);
+    const client = new PhilipsCoapClient(ipAddress, { port, syncAttempts: 3, commandAttempts: 3 });
     try {
-      this.log.info(`Fetching device info from ${ipAddress}:${port} (can take up to ${STATUS_TIMEOUT_MS / 1000}s)...`);
-      const { stdout } = await execFileAsync('phipsair', ['-H', ipAddress, '-P', String(port), 'status', '-J'], { timeout: STATUS_TIMEOUT_MS });
-
-      const data = JSON.parse(stdout);
-
-      if (data.DeviceId) {
-        this.log.info(`Device detected: ${data.D01S05} (ID: ${data.DeviceId}), status answered after ${elapsed()}s`);
-        return {
-          deviceId: data.DeviceId,
-          model: data.D01S05 || 'Unknown',
-        };
+      this.log.info(`Fetching device info from ${ipAddress}:${port}...`);
+      await client.connect();
+      const info = await client.getInfo();
+      if (!info.device_id) {
+        return null;
       }
-
-      return null;
+      this.log.info(`Device detected: ${info.modelid} (ID: ${info.device_id})`);
+      return { deviceId: info.device_id, model: info.modelid || 'Unknown' };
     } catch (error) {
-      const err = error as Error & { stderr?: string; stdout?: string; code?: number | string; killed?: boolean };
-      this.log.error(`Failed to fetch device info from ${ipAddress} after ${elapsed()}s:`, err.message);
-      if (err.killed) {
-        this.log.error(`phipsair timed out after ${STATUS_TIMEOUT_MS / 1000}s (no answer from the device on UDP port ${port})`);
-      }
-      if (err.code !== undefined) {
-        this.log.error(`phipsair exit code: ${err.code}`);
-      }
-      if (err.stderr?.trim()) {
-        this.log.error(`phipsair stderr: ${err.stderr.trim()}`);
-      }
-      if (err.stdout?.trim()) {
-        this.log.error(`phipsair stdout: ${err.stdout.trim()}`);
-      }
+      this.log.error(`Failed to fetch device info from ${ipAddress}:`, (error as Error).message);
       return null;
+    } finally {
+      client.close();
     }
   }
 

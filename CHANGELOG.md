@@ -3,12 +3,14 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- The plugin now talks to the heater itself. Python and `phipsair` are no longer needed
+- Auto-detection of the deviceId takes a second or two instead of up to several minutes
+- A command that gets no answer is sent again and given up on after about 10 seconds instead of 60, so it does not hold up the commands behind it
 - Ignore the identical writes the Home app repeats while a control is dragged, so the device gets one command. The same value is sent again after 2 seconds without repeats
 - Accept commands before the device has sent its first status. They were rejected with "No service or object" until something else made the device report
 - Give names to the Oscillation, Backlight, Beep, Auto Plus and timer controls, so the Home app does not call them all "Switch". A name given in the app is kept
-- Give up on a command that gets no answer after 10 seconds instead of 60, and try it once more, so it does not hold up the commands behind it
-- Optional sleep timer switches: type the durations (1 to 12 hours) in `timerHours`; none by default
-- Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status (a command that changes nothing does not count). Before, HomeKit could show an old state for days until Homebridge was restarted
+- Optional sleep timer switches: type the durations (1 to 12 hours) in `timerHours`; none by default. The heater clears its timer when it is turned on, so a timer chosen before turning it on from HomeKit, or in the same automation, is sent again 3 seconds after the heater is on
+- Reconnect to a device that stops sending its status: 5 seconds after a command that gets no status back, and after 5 minutes without any status (a command that changes nothing does not count). Before, HomeKit could show an old state for days until Homebridge was restarted
 - Fix on, off, on tapped while the first "on" was still running ending with the device off
 - Show the backlight as on in HomeKit when it is on. The device reports 100, which HomeKit read as off
 

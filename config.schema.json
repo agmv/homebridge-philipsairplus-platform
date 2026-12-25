@@ -4,7 +4,7 @@
   "singular": true,
   "strictValidation": false,
   "headerDisplay": "Homebridge Plugin for Philips Air+ Smart Heater",
-  "footerDisplay": "The plugin uses a library (phipsair) based on python3. So these requirements need to be installed first.",
+  "footerDisplay": "The plugin talks to the heater over your local network. Nothing else needs to be installed.",
   "schema": {
     "type": "object",
     "required": [

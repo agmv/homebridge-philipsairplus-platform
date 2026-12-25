@@ -16,48 +16,15 @@ After [Homebridge](https://github.com/homebridge/homebridge) has been installed:
 sudo npm install -g --unsafe-perm homebridge-philipsairplus-platform@latest
 ```
 
-The plugin uses a library based on `python3`. To use the plugin, Python/Pip must be installed!
-
-```
-sudo apt install python3-pip git
-```
-
-You also need the `phipsair` module from [M. Frister](https://github.com/mfrister/phipsair):
-
-```
-sudo pip3 install -U phipsair
-```
-
-### Docker Installation
-
-If you are running Homebridge in a Docker container (e.g., `homebridge/homebridge`), you need to install the dependencies using the startup script.
-
-Create or edit the file `/homebridge/startup.sh` with the following content:
-
-```bash
-#!/bin/bash
-
-# Install phipsair library
-apt update && apt install -y python3 python3-pip
-pip3 install phipsair --break-system-packages
-```
-
-Make sure the script is executable and restart your container.
+Nothing else needs to be installed: the plugin talks to the heater itself, over your local network (UDP port 5683). Earlier versions needed Python and `phipsair`. If you added them to `/homebridge/startup.sh` only for this plugin, you can remove those lines.
 
 ## Device ID Auto-Detection
 
 The plugin can automatically detect the `deviceId` from the device's IP address. Simply leave the `deviceId` field empty and provide the `ip_address`.
 
-If you prefer to manually get the deviceId, use the following phipsair command:
-```
-phipsair -H <ip-address> status -J
-```
+> **Note:** A heater reports its state when something changes, and after connecting it can be minutes before the first report. Until then the plugin shows the last known state of each device (saved in Homebridge's accessory cache).
 
-> **Note:** An idle device can take a long time to answer (10-35 seconds is common), so auto-detection waits up to 90 seconds per attempt, and `phipsair` may look like it hangs when run by hand. The log shows how long the device took to answer.
-
-> **Note:** After a Homebridge restart, an idle device can take from under two minutes to several minutes to send its first status. Until then the plugin shows the last known state of each device (saved in Homebridge's accessory cache), and updates it as soon as the device reports.
-
-> **Note:** The plugin will check if `phipsair` is installed at startup. If not found, an error message will be displayed in the logs.
+> **Note:** A heater reports only to the last program that asked for its status. If something else on your network talks to it locally, such as a second Homebridge, the two take turns, and each takes up to 5 minutes to take over again.
 
 ## Example Config
 
@@ -184,6 +151,7 @@ This plugin has been verified to work with the following apps/systems:
 
 **Contributors:**
 - [Jeko](https://github.com/jeko) - CX3120 support, auto-detection of deviceId, phipsair verification, UI improvements
+- [M. Frister](https://github.com/mfrister/phipsair) - `phipsair`, from which the protocol handling is ported (see THIRD_PARTY_NOTICES.md)
 
 You can contribute to this homebridge plugin in following ways:
 

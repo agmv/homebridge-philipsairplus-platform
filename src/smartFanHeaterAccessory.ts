@@ -22,6 +22,15 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private timerServices = new Map<number, Service>();
   private obj?: SmartFanHeater = undefined;
 
+  // Turning the heater on clears its timer, about a second after it reports being on. A timer chosen before
+  // that, or in the same automation, is sent again once the heater has settled
+  private static readonly PENDING_TIMER_MS = 60 * 1000;
+  private static readonly STARTUP_MS = 10 * 1000;
+  private static readonly SETTLE_MS = 3 * 1000;
+  private pendingTimer?: { hours: number; until: number };
+  private settleTimeout?: NodeJS.Timeout;
+  private poweredOnAt = 0;
+
   // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
   // Writing the cache file is throttled; it is also written on shutdown.
   private static readonly SAVE_INTERVAL_MS = 5 * 60 * 1000;
@@ -84,7 +93,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private nameService(service: Service, name: string) {
     service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
     const current = String(service.getCharacteristic(this.platform.Characteristic.ConfiguredName).value ?? '').trim();
-    if (!current || /^(switch|interruptor|light|luz)( \d+)?$/i.test(current)) {
+    if (!current || /^(switch|interruptor|light|luz|lâmpada)( \d+)?$/i.test(current)) {
       service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
     }
   }
@@ -242,12 +251,13 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
 
     this.restoreLastStatus();
     this.platform.api.on('shutdown', () => {
+      clearTimeout(this.settleTimeout);
       if (this.accessory.context.lastStatus) {
         this.saveStatus();
       }
     });
 
-    this.longPoll();
+    this.startObserving();
   
   }
 
@@ -296,12 +306,20 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         return;
       }
       this.platform.log.info(`setActive(${value})`, this.accessory.displayName);
+      if (!Number(value)) {
+        this.pendingTimer = undefined;
+      } else if (!this.obj?.getActive()) {
+        this.poweredOnAt = Date.now();
+        // The timer may have been chosen long ago; the heater keeps it while off and drops it now
+        const hours = this.obj?.getTimerHours() ?? 0;
+        if (hours) {
+          this.keepTimer(hours);
+        }
+      }
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03102=${value}`,'-I');
         this.obj?.setActive(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03102: Number(value) });
       } catch (error) {
         // Let the next tap try again
         this.lastWrites.delete('setActive');
@@ -324,12 +342,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setSwingMode(${value})`, this.accessory.displayName);
 
       try {
-        const args = [...this.args];
         const enabled = value as boolean;
         const swingValue = enabled ? (this.obj?.swingConfig ?? SWING_CONFIG[this.deviceModelOverride ?? DeviceModel.CX5120]).setMultiplier : 0;
-        args.push('set', `D0320F=${swingValue}`, '-I');
         this.obj?.setSwingMode(enabled);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D0320F: swingValue });
         this.refreshCharacteristics();
       } catch (error) {
         // Let the next tap try again
@@ -353,10 +369,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setLight(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03105=${value}`,'-I');
         this.obj?.setLightStatus(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03105: Number(value) });
         this.refreshCharacteristics();
       } catch (error) {
         // Let the next tap try again
@@ -380,10 +394,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setBeep(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03130=${(value as number > 0)?100:0}`,'-I');
         this.obj?.setBeepStatus(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03130: (value as number) > 0 ? 100 : 0 });
         this.refreshCharacteristics();
       } catch (error) {
         // Let the next tap try again
@@ -407,10 +419,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setAutoPlusAI(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D03180=${value}`,'-I');
         this.obj?.setAutoPlusAIStatus(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D03180: Number(value) });
         this.refreshCharacteristics();
       } catch (error) {
         // Let the next tap try again
@@ -459,10 +469,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setTargetTemperature(${value})`, this.accessory.displayName);
     
       try {
-        const args = [...this.args];
-        args.push('set', `D0310E=${value}`,'-I');
         this.obj?.setTargetTemperature(value as number);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D0310E: Number(value) });
         this.refreshCharacteristics();
       } catch (error) {
         // Let the next tap try again
@@ -487,10 +495,8 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.platform.log.info(`setMode(${value})`, this.accessory.displayName);
       
       try {
-        const args = [...this.args];
-        args.push('set', `D0310C=${value}`,'-I');
         this.obj?.setMode(value);
-        await this.sendCommand(args, 10);
+        await this.sendCommand({ D0310C: Number(value) });
       } catch (error) {
         // Let the next tap try again
         this.lastWrites.delete('setMode');
@@ -560,15 +566,18 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
     const wanted = value ? hours : 0;
     this.platform.log.info(`setTimer(${wanted})`, this.accessory.displayName);
+    this.pendingTimer = undefined;
+    if (wanted && (!this.obj?.getActive() || Date.now() - this.poweredOnAt < SmartFanHeaterAccessory.STARTUP_MS)) {
+      this.keepTimer(wanted);
+    }
 
     try {
-      const args = [...this.args];
-      args.push('set', `D03110=${timerValue(wanted)}`, '-I');
       this.obj?.setTimerHours(wanted);
       // Turn the other timer switches off right away
       this.refreshCharacteristics();
-      await this.sendCommand(args, 10);
+      await this.sendCommand({ D03110: timerValue(wanted) });
     } catch (error) {
+      this.pendingTimer = undefined;
       // Put the switches back, so that tapping again sends the command again
       if (this.obj?.getTimerHours() === wanted) {
         this.obj?.setTimerHours(previous);
@@ -578,13 +587,34 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
   }
 
-  async onCmdData(data: string) {
-    data = data.toString().replace(/\n$/, '');
-    this.platform.log.debug('onCmdData:', data, this.accessory.displayName);
-    if (data !== '') {
-      this.platform.log.error('OnCmdData()', data, this.accessory.displayName);
-    } else {
-      this.platform.log.success('OnCmdData()', this.accessory.displayName);
+  private keepTimer(hours: number) {
+    this.pendingTimer = { hours, until: Date.now() + SmartFanHeaterAccessory.PENDING_TIMER_MS };
+  }
+
+  /** The heater reports being on: once it has settled, send the timer it is about to clear, or already has */
+  private sendPendingTimerWhenSettled() {
+    if (!this.pendingTimer || !this.obj?.getActive() || this.settleTimeout) {
+      return;
+    }
+    this.settleTimeout = setTimeout(() => {
+      this.settleTimeout = undefined;
+      void this.sendPendingTimer();
+    }, SmartFanHeaterAccessory.SETTLE_MS);
+  }
+
+  private async sendPendingTimer() {
+    const pending = this.pendingTimer;
+    this.pendingTimer = undefined;
+    if (!pending || Date.now() > pending.until || !this.obj?.getActive()) {
+      return;
+    }
+    this.platform.log.info(`The heater is on, setting the timer again: ${pending.hours}h`, this.accessory.displayName);
+    try {
+      this.obj.setTimerHours(pending.hours);
+      this.refreshCharacteristics();
+      await this.sendCommand({ D03110: timerValue(pending.hours) });
+    } catch (error) {
+      this.handleError(error, `setTimer(${pending.hours}):`);
     }
   }
 
@@ -672,6 +702,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         .updateCharacteristic(this.platform.Characteristic.FirmwareRevision, this.obj.getFirmware())
         .updateCharacteristic(this.platform.Characteristic.Model, this.obj.getModel());
             
+      // Not for the restored copy, which says nothing about the heater now
+      if (!cached) {
+        this.sendPendingTimerWhenSettled();
+      }
       this.refreshCharacteristics();
 
       // Remember real device data (not the restored copy) for the next restart
