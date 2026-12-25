@@ -22,6 +22,15 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private timerServices = new Map<number, Service>();
   private obj?: SmartFanHeater = undefined;
 
+  // Turning the heater on clears its timer, about a second after it reports being on. A timer chosen before
+  // that, or in the same automation, is sent again once the heater has settled
+  private static readonly PENDING_TIMER_MS = 60 * 1000;
+  private static readonly STARTUP_MS = 10 * 1000;
+  private static readonly SETTLE_MS = 3 * 1000;
+  private pendingTimer?: { hours: number; until: number };
+  private settleTimeout?: NodeJS.Timeout;
+  private poweredOnAt = 0;
+
   // The last status is kept in the accessory context (Homebridge's cache) so it survives restarts.
   // Writing the cache file is throttled; it is also written on shutdown.
   private static readonly SAVE_INTERVAL_MS = 5 * 60 * 1000;
@@ -84,7 +93,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
   private nameService(service: Service, name: string) {
     service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
     const current = String(service.getCharacteristic(this.platform.Characteristic.ConfiguredName).value ?? '').trim();
-    if (!current || /^(switch|interruptor|light|luz)( \d+)?$/i.test(current)) {
+    if (!current || /^(switch|interruptor|light|luz|lâmpada)( \d+)?$/i.test(current)) {
       service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
     }
   }
@@ -242,6 +251,7 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
 
     this.restoreLastStatus();
     this.platform.api.on('shutdown', () => {
+      clearTimeout(this.settleTimeout);
       if (this.accessory.context.lastStatus) {
         this.saveStatus();
       }
@@ -296,6 +306,16 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         return;
       }
       this.platform.log.info(`setActive(${value})`, this.accessory.displayName);
+      if (!Number(value)) {
+        this.pendingTimer = undefined;
+      } else if (!this.obj?.getActive()) {
+        this.poweredOnAt = Date.now();
+        // The timer may have been chosen long ago; the heater keeps it while off and drops it now
+        const hours = this.obj?.getTimerHours() ?? 0;
+        if (hours) {
+          this.keepTimer(hours);
+        }
+      }
     
       try {
         this.obj?.setActive(value as number);
@@ -546,6 +566,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
     }
     const wanted = value ? hours : 0;
     this.platform.log.info(`setTimer(${wanted})`, this.accessory.displayName);
+    this.pendingTimer = undefined;
+    if (wanted && (!this.obj?.getActive() || Date.now() - this.poweredOnAt < SmartFanHeaterAccessory.STARTUP_MS)) {
+      this.keepTimer(wanted);
+    }
 
     try {
       this.obj?.setTimerHours(wanted);
@@ -553,12 +577,44 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
       this.refreshCharacteristics();
       await this.sendCommand({ D03110: timerValue(wanted) });
     } catch (error) {
+      this.pendingTimer = undefined;
       // Put the switches back, so that tapping again sends the command again
       if (this.obj?.getTimerHours() === wanted) {
         this.obj?.setTimerHours(previous);
         this.refreshCharacteristics();
       }
       this.handleError(error, `setTimer(${wanted}):`);
+    }
+  }
+
+  private keepTimer(hours: number) {
+    this.pendingTimer = { hours, until: Date.now() + SmartFanHeaterAccessory.PENDING_TIMER_MS };
+  }
+
+  /** The heater reports being on: once it has settled, send the timer it is about to clear, or already has */
+  private sendPendingTimerWhenSettled() {
+    if (!this.pendingTimer || !this.obj?.getActive() || this.settleTimeout) {
+      return;
+    }
+    this.settleTimeout = setTimeout(() => {
+      this.settleTimeout = undefined;
+      void this.sendPendingTimer();
+    }, SmartFanHeaterAccessory.SETTLE_MS);
+  }
+
+  private async sendPendingTimer() {
+    const pending = this.pendingTimer;
+    this.pendingTimer = undefined;
+    if (!pending || Date.now() > pending.until || !this.obj?.getActive()) {
+      return;
+    }
+    this.platform.log.info(`The heater is on, setting the timer again: ${pending.hours}h`, this.accessory.displayName);
+    try {
+      this.obj.setTimerHours(pending.hours);
+      this.refreshCharacteristics();
+      await this.sendCommand({ D03110: timerValue(pending.hours) });
+    } catch (error) {
+      this.handleError(error, `setTimer(${pending.hours}):`);
     }
   }
 
@@ -646,6 +702,10 @@ export class SmartFanHeaterAccessory extends AirControlHandler {
         .updateCharacteristic(this.platform.Characteristic.FirmwareRevision, this.obj.getFirmware())
         .updateCharacteristic(this.platform.Characteristic.Model, this.obj.getModel());
             
+      // Not for the restored copy, which says nothing about the heater now
+      if (!cached) {
+        this.sendPendingTimerWhenSettled();
+      }
       this.refreshCharacteristics();
 
       // Remember real device data (not the restored copy) for the next restart
