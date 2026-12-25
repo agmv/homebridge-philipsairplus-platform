@@ -121,6 +121,15 @@
               "condition": {
                 "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
               }
+            },
+            "timerHours": {
+              "title": "Sleep Timer Switches (hours)",
+              "type": "string",
+              "placeholder": "1, 2",
+              "description": "Hours from 1 to 12, separated by commas. Each adds a switch, for example \"Timer 2h\". Leave empty for none.",
+              "condition": {
+                "functionBody": "try { return model.devices[arrayIndices[0]].active } catch(e){ return false }"
+              }
             }
           }
         }
@@ -157,7 +166,8 @@
             "devices[].enableBacklight",
             "devices[].enableBeep",
             "devices[].enableOscillation",
-            "devices[].enableAutoPlus"
+            "devices[].enableAutoPlus",
+            "devices[].timerHours"
           ]
         }
       ]

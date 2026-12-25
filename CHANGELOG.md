@@ -3,7 +3,12 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
-- Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status. Before, HomeKit could show an old state for days until Homebridge was restarted
+- Ignore the identical writes the Home app repeats while a control is dragged, so the device gets one command. The same value is sent again after 2 seconds without repeats
+- Accept commands before the device has sent its first status. They were rejected with "No service or object" until something else made the device report
+- Give names to the Oscillation, Backlight, Beep, Auto Plus and timer controls, so the Home app does not call them all "Switch". A name given in the app is kept
+- Give up on a command that gets no answer after 10 seconds instead of 60, and try it once more, so it does not hold up the commands behind it
+- Optional sleep timer switches: type the durations (1 to 12 hours) in `timerHours`; none by default
+- Reconnect to a device that stops sending its status: 30 seconds after a command that gets no status back, and after 30 minutes without any status (a command that changes nothing does not count). Before, HomeKit could show an old state for days until Homebridge was restarted
 - Fix on, off, on tapped while the first "on" was still running ending with the device off
 - Show the backlight as on in HomeKit when it is on. The device reports 100, which HomeKit read as off
 

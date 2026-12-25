@@ -123,6 +123,7 @@ phipsair -H <ip-address> status -J
 | - enableBeep       | Enable beep control switch                                   | `true`                     | No       |
 | - enableOscillation | Enable oscillation (swing) switch                           | `true`                     | No       |
 | - enableAutoPlus   | Enable Auto Plus switch                                      | `true`                     | No       |
+| - timerHours       | Sleep timer switches to add, in hours, for example `"1, 2"`  | `""`                       | No       |
 
 ## HomeKit Controls
 
@@ -151,6 +152,7 @@ The plugin adds these controls to the accessory:
 | Beep        | Switch | Enables/disables the button sounds           | `enableBeep` is not `false`                   |
 | Auto Plus   | Switch | Enables/disables the Auto+ AI mode           | `enableAutoPlus` is not `false`               |
 | Backlight   | Light  | Controls the display backlight (CX5120 only) | `enableBacklight` is not `false` (CX5120 only) |
+| Timer 1h, …  | Switch | Sleep timer for that many hours; turning one on turns the others off | The hours are listed in `timerHours` |
 
 Depending on the app, HomeKit may show the switches with generic names ("Switch", "Switch 2", etc.) in the order Oscillation, Beep, Auto Plus. Switches that are turned off in the configuration are not created, so **the numbering shifts**. For example, with `enableBeep` set to `false`, "Switch 2" is Auto Plus, not Beep. With `enableBeep`, `enableBacklight`, `enableOscillation` and `enableAutoPlus` all set to `false`, the accessory shows only the heater.
 
