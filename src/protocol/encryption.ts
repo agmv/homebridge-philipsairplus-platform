@@ -2,6 +2,8 @@
 //
 // An encrypted payload is: 8 hex characters of key + AES-128-CBC ciphertext in hex + SHA-256 (hex) of the two.
 // The AES key and IV come from the MD5 of a fixed secret and the 8 character key.
+// MD5 and the public secret are weak, but the device derives its key this way: nothing else can talk to it. This
+// also means anyone on the local network who knows the protocol can read and send these messages.
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 
 const SECRET = 'JiangPan';
